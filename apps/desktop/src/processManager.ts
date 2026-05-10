@@ -140,7 +140,7 @@ export class ProcessManager {
       LOCAL_RUNNER_ENABLED: process.env.LOCAL_RUNNER_ENABLED ?? "true",
       LOCAL_RUNNER_MODE: process.env.LOCAL_RUNNER_MODE ?? "assist",
       LOCAL_RUNNER_RUN_AS_USER: process.env.LOCAL_RUNNER_RUN_AS_USER ?? process.env.USER ?? "operator",
-      AGENT_ALLOWED_WORKSPACES: process.env.AGENT_ALLOWED_WORKSPACES ?? this.config.dataDirectory,
+      AGENT_ALLOWED_WORKSPACES: process.env.AGENT_ALLOWED_WORKSPACES ?? [this.config.dataDirectory, this.paths.appRoot].join(","),
       AGENT_ENABLED_CAPABILITIES:
         process.env.AGENT_ENABLED_CAPABILITIES ?? "shell,filesystem,git,docker,ssh,logs,security_audit,cicd_generator,computer_use,desktop_use",
       AGENT_SSH_ALLOWED_HOSTS: process.env.AGENT_SSH_ALLOWED_HOSTS ?? "*",
