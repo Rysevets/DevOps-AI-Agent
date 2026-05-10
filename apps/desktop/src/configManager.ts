@@ -18,12 +18,6 @@ export type DesktopConfig = {
   databaseUrl: string;
   redisUrl: string;
   ollamaUrl: string;
-  aiCcBaseUrl: string;
-  aiCcApiKey: string;
-  aiCcModel: string;
-  ollamaModel: string;
-  ollamaFallbackModel: string;
-  ollamaThink: boolean;
   provider: string;
   model: string;
   fallbackModel: string;
@@ -74,8 +68,6 @@ export function updateDesktopConfig(paths: RuntimePaths, current: DesktopConfig,
     version: 1,
     host: DESKTOP_HOST,
     localAuthToken: patch.localAuthToken || current.localAuthToken || createLocalAuthToken(),
-    aiCcApiKey: patch.aiCcApiKey === "configured" ? current.aiCcApiKey : patch.aiCcApiKey ?? current.aiCcApiKey,
-    ollamaThink: Boolean(patch.ollamaThink ?? current.ollamaThink),
     runtimeMode: patch.runtimeMode === "portable" ? "portable" : "power",
     think: Boolean(patch.think ?? current.think)
   };
@@ -84,12 +76,6 @@ export function updateDesktopConfig(paths: RuntimePaths, current: DesktopConfig,
 }
 
 function defaultConfig(paths: RuntimePaths): DesktopConfig {
-  const envOllamaUrl = (process.env.OLLAMA_BASE_URL ?? process.env.LOCAL_OPENAI_BASE_URL ?? "http://127.0.0.1:11434").replace(/\/v1\/?$/, "");
-  const ollamaModel = process.env.LOCAL_OPENAI_MODEL ?? "devops-qwen36";
-  const ollamaFallbackModel = process.env.LOCAL_OPENAI_FALLBACK_MODEL ?? "qwen3-coder:30b-a3b-q4_K_M";
-  const ollamaThink = process.env.LOCAL_OPENAI_THINK === "true";
-  const aiCcModel = process.env.AI_CC_MODEL ?? "gpt-5.4-mini";
-  const provider = process.env.DEFAULT_LLM_PROVIDER ?? "local";
   return {
     version: 1,
     runtimeMode: "power",
@@ -100,17 +86,11 @@ function defaultConfig(paths: RuntimePaths): DesktopConfig {
     logsDirectory: paths.logsDir,
     databaseUrl: "postgres://devops:devops@127.0.0.1:5432/devops_agent",
     redisUrl: "redis://127.0.0.1:6379",
-    ollamaUrl: envOllamaUrl,
-    aiCcBaseUrl: process.env.AI_CC_BASE_URL ?? "https://api.ai.cc/v1",
-    aiCcApiKey: process.env.AI_CC_API_KEY ?? "",
-    aiCcModel,
-    ollamaModel,
-    ollamaFallbackModel,
-    ollamaThink,
-    provider,
-    model: provider === "ai_cc" ? aiCcModel : ollamaModel,
-    fallbackModel: ollamaFallbackModel,
-    think: ollamaThink,
+    ollamaUrl: "http://127.0.0.1:11434",
+    provider: "local",
+    model: "devops-qwen36",
+    fallbackModel: "qwen3-coder:30b-a3b-q4_K_M",
+    think: false,
     firstWorkspaceName: "",
     defaultServerTarget: "",
     defaultSshTarget: ""
