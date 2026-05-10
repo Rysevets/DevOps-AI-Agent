@@ -20,7 +20,7 @@ export const config = {
   databaseUrl: process.env.DATABASE_URL ?? "postgres://devops:devops@localhost:5432/devops_agent",
   redisUrl: process.env.REDIS_URL ?? "redis://localhost:6379",
   defaultProvider: process.env.DEFAULT_LLM_PROVIDER ?? "ai_cc",
-  agentWorkspace: process.env.AGENT_WORKSPACE ?? (process.env.DESKTOP_MODE === "true" && process.env.DEVOPS_AGENT_DATA_DIR ? resolve(process.env.DEVOPS_AGENT_DATA_DIR, "workspace") : process.cwd()),
+  agentWorkspace: process.env.AGENT_WORKSPACE ?? process.cwd(),
   providers: {
     ai_cc: {
       baseUrl: process.env.AI_CC_BASE_URL ?? "https://api.ai.cc/v1",
