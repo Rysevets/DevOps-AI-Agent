@@ -207,7 +207,7 @@ export async function fetchApprovals() {
 }
 
 export async function cleanupApprovals(body: { userId: string; excludeSessionId?: string; olderThanMinutes?: number }) {
-  const response = await fetch(`${getApiUrl()}/api/approvals`, {
+  const response = await fetch(`${getApiUrl()}/api/approvals/cleanup`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body)

@@ -10,6 +10,7 @@ import { redactSecrets } from "../utils/redact.js";
 import { buildPlaybookCheckpoint } from "../runtime/playbookRuntime.js";
 import { rememberSshServer } from "../memory/serverMemory.js";
 import { getSudoPasswordSecret } from "../memory/serverSecrets.js";
+import { commandNeedsSudo, withSudoPasswordFunction } from "../runtime/sudoPasswordCommand.js";
 
 export interface ApprovedCommandJob {
   approvalId: string;
@@ -231,18 +232,6 @@ async function runApprovedCommand(command: string, timeoutMs: number, stdin?: st
       timedOut: Boolean(maybe.timedOut)
     };
   }
-}
-
-function commandNeedsSudo(command: string) {
-  return /(^|[;&|]\s*)sudo(\s|$)/.test(command);
-}
-
-function withSudoPasswordFunction(command: string) {
-  return [
-    "read -r __DEVOPS_SUDO_PASSWORD",
-    "sudo() { printf '%s\\n' \"$__DEVOPS_SUDO_PASSWORD\" | command sudo -S -p '' \"$@\"; }",
-    `sudo -v && ${command}`
-  ].join("\n");
 }
 
 function quote(value: string) {

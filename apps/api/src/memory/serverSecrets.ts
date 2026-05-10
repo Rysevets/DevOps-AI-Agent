@@ -10,6 +10,7 @@ export interface ServerSecretStatus {
 }
 
 export async function saveSudoPasswordSecret(input: { userId: string; sshTarget: string; password: string }) {
+  assertSecretStoreConfigured();
   await ensureServerSecretsTable();
   const encrypted = encryptSecret(input.password);
   const result = await query<{ id: string; updated_at: Date }>(
@@ -36,6 +37,7 @@ export async function deleteSudoPasswordSecret(input: { userId: string; sshTarge
 }
 
 export async function getSudoPasswordSecret(input: { userId: string; sshTarget: string }) {
+  if (!serverSecretStoreConfigured()) return null;
   await ensureServerSecretsTable();
   const result = await query<{ encrypted_value: string }>(
     `SELECT encrypted_value FROM server_secrets WHERE user_id = $1 AND ssh_target = $2 AND kind = $3`,
@@ -91,14 +93,32 @@ function encryptSecret(secret: string) {
 }
 
 function decryptSecret(value: string) {
-  const [version, ivText, tagText, ciphertextText] = value.split(":");
-  if (version !== "v1" || !ivText || !tagText || !ciphertextText) return null;
-  const decipher = createDecipheriv("aes-256-gcm", encryptionKey(), Buffer.from(ivText, "base64"));
-  decipher.setAuthTag(Buffer.from(tagText, "base64"));
-  return Buffer.concat([decipher.update(Buffer.from(ciphertextText, "base64")), decipher.final()]).toString("utf8");
+  try {
+    const [version, ivText, tagText, ciphertextText] = value.split(":");
+    if (version !== "v1" || !ivText || !tagText || !ciphertextText) return null;
+    const decipher = createDecipheriv("aes-256-gcm", encryptionKey(), Buffer.from(ivText, "base64"));
+    decipher.setAuthTag(Buffer.from(tagText, "base64"));
+    return Buffer.concat([decipher.update(Buffer.from(ciphertextText, "base64")), decipher.final()]).toString("utf8");
+  } catch {
+    return null;
+  }
 }
 
 function encryptionKey() {
-  const material = process.env.AUDIT_SECRET_SALT || process.env.LOCAL_AUTH_TOKEN || "devops-agent-local-secret-store";
+  const material = secretMaterial();
   return createHash("sha256").update(material).digest();
+}
+
+export function serverSecretStoreConfigured() {
+  return Boolean(secretMaterial());
+}
+
+function assertSecretStoreConfigured() {
+  if (!serverSecretStoreConfigured()) {
+    throw new Error("Server secret store is not configured. Set AUDIT_SECRET_SALT or LOCAL_AUTH_TOKEN before saving secrets.");
+  }
+}
+
+function secretMaterial() {
+  return process.env.AUDIT_SECRET_SALT || process.env.LOCAL_AUTH_TOKEN || "";
 }

@@ -2,6 +2,7 @@ import type { ToolCallRequest, ToolCallResult } from "@devops-agent/shared";
 import { CommandTool } from "../commandTool.js";
 import { rememberSshServer } from "../../memory/serverMemory.js";
 import { getSudoPasswordSecret } from "../../memory/serverSecrets.js";
+import { commandNeedsSudo, withSudoPasswordFunction } from "../../runtime/sudoPasswordCommand.js";
 
 const SERVER_AUDIT_COMMANDS = [
   "uname -a",
@@ -84,18 +85,6 @@ export class SshTool extends CommandTool {
 
 function quote(value: string) {
   return `'${value.replaceAll("'", "'\\''")}'`;
-}
-
-function commandNeedsSudo(command: string) {
-  return /(^|[;&|]\s*)sudo(\s|$)/.test(command);
-}
-
-function withSudoPasswordFunction(command: string) {
-  return [
-    "read -r __DEVOPS_SUDO_PASSWORD",
-    "sudo() { printf '%s\\n' \"$__DEVOPS_SUDO_PASSWORD\" | command sudo -S -p '' \"$@\"; }",
-    `sudo -v && ${command}`
-  ].join("\n");
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
