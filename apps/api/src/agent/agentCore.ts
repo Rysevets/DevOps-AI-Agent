@@ -558,10 +558,12 @@ export class AgentCore {
     const text = message.trim();
     const lower = text.toLowerCase();
     if (!text) return false;
+    if (/(не\s+(?:выполняй|запускай|делай|стартуй)|без\s+(?:выполнения|запуска))/i.test(lower) && /(почему|объясни|обьясни|explain|why)/i.test(lower)) return true;
+    if (/^(почему|зачем)(?:\s|$)/i.test(text) && /(не\s+(?:установил[а-я]*|поставил[а-я]*|развернул[а-я]*|запустил[а-я]*)|не\s+(?:установился|поставился|развернулся|запустился)|ошибк|упал|failed|fail)/i.test(lower)) return true;
     if (/^(что|чем|как|сколько|какие|какой|почему|зачем)\s+(ты\s+)?(можешь|умеешь|будешь|нужно|понадобится|потребуется|лучше|правильно)\b/i.test(text)) return true;
     if (/(можешь|сможешь|умеешь|реально\s+ли|получится\s+ли|можно\s+ли|can you|could you|would you be able)/i.test(lower) && /[?？]\s*$/.test(text)) return true;
     if (/(как\s+ты\s+будешь|как\s+бы\s+ты|как\s+настроить|как\s+лучше|сколько\s+.*(?:нужно|понадобится|потребуется)|what would|how would|how many)/i.test(lower)) return true;
-    if (/(расскажи|объясни|опиши|покажи\s+пример|дай\s+план|составь\s+план|suggest|explain|describe)/i.test(lower) && /(?:ci\/cd|pipeline|пайплайн|gitlab|jenkins|docker|deploy|деплой|инфраструктур)/i.test(lower)) return true;
+    if (/(расскажи|объясни|обьясни|опиши|покажи\s+пример|дай\s+план|составь\s+план|suggest|explain|describe)/i.test(lower) && /(?:ci\/cd|pipeline|пайплайн|gitlab|jenkins|docker|deploy|деплой|инфраструктур)/i.test(lower)) return true;
     return false;
   }
 
@@ -704,6 +706,7 @@ export class AgentCore {
     projectTarget: ProjectTargetProfile | null = null
   ): Omit<ToolCallRequest, "sessionId" | "userId"> | null {
     if (!/(gitlab|гитлаб)/i.test(message)) return null;
+    if (this.isConceptualOrCapabilityQuestion(message)) return null;
     if (/(проверь|verify|health|статус|логи|logs|работает|разв[её]рнут|есть|найди)/i.test(message) && !/(продолжай|установи|установить|разверни|развернуть|deploy|подними|создай)/i.test(message)) return null;
     if (!/(установи|установить|установк[ауи]|install|разверни|развернуть|deploy|подними|создай.*директори|создай.*папк)/i.test(message)) return null;
     const host = extractSshTarget(message) ?? findRecentSshTarget(history) ?? preferredHost(projectTarget, projectProfile);

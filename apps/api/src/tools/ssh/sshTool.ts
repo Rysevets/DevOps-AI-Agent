@@ -30,7 +30,7 @@ export class SshTool extends CommandTool {
     const hostBlock = this.localRunner.guardSshHost(host);
     if (hostBlock) return hostBlock;
     const sudoPassword = commandNeedsSudo(command) ? await getSudoPasswordSecret({ userId: request.userId, sshTarget: host }) : null;
-    const remoteCommand = sudoPassword ? `sudo -S -p '' -v && ${command}` : command;
+    const remoteCommand = sudoPassword ? withSudoPasswordFunction(command) : command;
     const sshCommand = `ssh -o BatchMode=yes -o ConnectTimeout=10 ${quote(host)} ${quote(remoteCommand)}`;
     const result = await this.runCommand(
       {
@@ -88,6 +88,14 @@ function quote(value: string) {
 
 function commandNeedsSudo(command: string) {
   return /(^|[;&|]\s*)sudo(\s|$)/.test(command);
+}
+
+function withSudoPasswordFunction(command: string) {
+  return [
+    "read -r __DEVOPS_SUDO_PASSWORD",
+    "sudo() { printf '%s\\n' \"$__DEVOPS_SUDO_PASSWORD\" | command sudo -S -p '' \"$@\"; }",
+    `sudo -v && ${command}`
+  ].join("\n");
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

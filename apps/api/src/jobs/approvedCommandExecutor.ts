@@ -213,7 +213,7 @@ async function prepareApprovedCommand(job: ApprovedCommandJob) {
   const sudoPassword = await getSudoPasswordSecret({ userId: job.userId, sshTarget: host });
   if (!sudoPassword) return { command: job.command, stdin: undefined };
   return {
-    command: `ssh -o BatchMode=yes -o ConnectTimeout=10 ${quote(host)} ${quote(`sudo -S -p '' -v && ${remoteCommand}`)}`,
+    command: `ssh -o BatchMode=yes -o ConnectTimeout=10 ${quote(host)} ${quote(withSudoPasswordFunction(remoteCommand))}`,
     stdin: `${sudoPassword}\n`
   };
 }
@@ -235,6 +235,14 @@ async function runApprovedCommand(command: string, timeoutMs: number, stdin?: st
 
 function commandNeedsSudo(command: string) {
   return /(^|[;&|]\s*)sudo(\s|$)/.test(command);
+}
+
+function withSudoPasswordFunction(command: string) {
+  return [
+    "read -r __DEVOPS_SUDO_PASSWORD",
+    "sudo() { printf '%s\\n' \"$__DEVOPS_SUDO_PASSWORD\" | command sudo -S -p '' \"$@\"; }",
+    `sudo -v && ${command}`
+  ].join("\n");
 }
 
 function quote(value: string) {

@@ -42,6 +42,24 @@ describe("agent tool intent detection", () => {
     expect(core.detectToolIntent("а что ты можешь?")).toBeNull();
   });
 
+  it("does not turn GitLab failure explanations into a new deploy approval", () => {
+    const core = new AgentCore() as unknown as IntentProbe;
+    const history = [
+      { role: "user", content: "сервер ssh test@100.79.174.87" },
+      {
+        role: "assistant",
+        content: [
+          "GitLab deploy завершился с ошибкой.",
+          "sudo: a terminal is required to read the password",
+          "sudo: a password is required"
+        ].join("\n")
+      }
+    ];
+
+    expect(core.detectToolIntent("почему не установился гитлаб?", history)).toBeNull();
+    expect(core.detectToolIntent("не выполняй команду а обьясни мне почему не установился гитлаб", history)).toBeNull();
+  });
+
   it("routes ssh server audit requests to the ssh skill", () => {
     const core = new AgentCore() as unknown as IntentProbe;
     const intent = core.detectToolIntent("Зайди на сервер ssh test@100.75.157.31 и сделай аудит сервера");
