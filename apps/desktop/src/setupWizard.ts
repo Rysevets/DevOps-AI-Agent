@@ -123,10 +123,22 @@ export function setupWizardHtml(report: HealthReport, config: DesktopConfig, pat
                   <option value="ai_cc">ai_cc</option>
                 </select>
               </label>
+              <label>Active model<input id="model" /></label>
+              <label>Active fallback model<input id="fallbackModel" /></label>
+              <label><span><input id="think" type="checkbox" /> Active thinking on</span></label>
+            </div>
+            <h3>Local Ollama</h3>
+            <div class="grid two">
               <label>Ollama URL<input id="ollamaUrl" placeholder="http://127.0.0.1:11434" /></label>
-              <label>Main model<input id="model" /></label>
-              <label>Fallback model<input id="fallbackModel" /></label>
-              <label><span><input id="think" type="checkbox" /> Thinking on</span></label>
+              <label>Ollama model<input id="ollamaModel" placeholder="devops-qwen36" /></label>
+              <label>Ollama fallback model<input id="ollamaFallbackModel" placeholder="qwen3-coder:30b-a3b-q4_K_M" /></label>
+              <label><span><input id="ollamaThink" type="checkbox" /> Ollama thinking on</span></label>
+            </div>
+            <h3>ai.cc / OpenAI-compatible</h3>
+            <div class="grid two">
+              <label>ai.cc Base URL<input id="aiCcBaseUrl" placeholder="https://api.ai.cc/v1" /></label>
+              <label>ai.cc Model<input id="aiCcModel" placeholder="gpt-5.4-mini" /></label>
+              <label>ai.cc API key<input id="aiCcApiKey" type="password" placeholder="sk-..." /></label>
             </div>
             <div class="actions">
               <button id="testOllama">Test connection</button>
@@ -262,6 +274,12 @@ export function setupWizardHtml(report: HealthReport, config: DesktopConfig, pat
           $("redisUrl").value = config.redisUrl || "";
           $("provider").value = config.provider || "local";
           $("ollamaUrl").value = config.ollamaUrl || "";
+          $("ollamaModel").value = config.ollamaModel || "devops-qwen36";
+          $("ollamaFallbackModel").value = config.ollamaFallbackModel || "qwen3-coder:30b-a3b-q4_K_M";
+          $("ollamaThink").checked = Boolean(config.ollamaThink);
+          $("aiCcBaseUrl").value = config.aiCcBaseUrl || "https://api.ai.cc/v1";
+          $("aiCcApiKey").value = config.aiCcApiKey || "";
+          $("aiCcModel").value = config.aiCcModel || "gpt-5.4-mini";
           $("model").value = config.model || "";
           $("fallbackModel").value = config.fallbackModel || "";
           $("think").checked = Boolean(config.think);
@@ -279,6 +297,12 @@ export function setupWizardHtml(report: HealthReport, config: DesktopConfig, pat
             redisUrl: $("redisUrl").value,
             provider: $("provider").value,
             ollamaUrl: $("ollamaUrl").value,
+            ollamaModel: $("ollamaModel").value,
+            ollamaFallbackModel: $("ollamaFallbackModel").value,
+            ollamaThink: $("ollamaThink").checked,
+            aiCcBaseUrl: $("aiCcBaseUrl").value,
+            aiCcApiKey: $("aiCcApiKey").value,
+            aiCcModel: $("aiCcModel").value,
             model: $("model").value,
             fallbackModel: $("fallbackModel").value,
             think: $("think").checked,
@@ -341,6 +365,7 @@ export function setupWizardHtml(report: HealthReport, config: DesktopConfig, pat
 function publicConfig(config: DesktopConfig) {
   return {
     ...config,
+    aiCcApiKey: config.aiCcApiKey ? "configured" : "",
     localAuthToken: config.localAuthToken ? "configured" : ""
   };
 }

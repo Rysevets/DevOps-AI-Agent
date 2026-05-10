@@ -108,6 +108,7 @@ async function loadSetupWizard(error?: string) {
 function publicConfig(config: DesktopConfig) {
   return {
     ...config,
+    aiCcApiKey: config.aiCcApiKey ? "configured" : "",
     localAuthToken: config.localAuthToken ? "configured" : ""
   };
 }

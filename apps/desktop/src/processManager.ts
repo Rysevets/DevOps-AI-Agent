@@ -136,11 +136,15 @@ export class ProcessManager {
       DATABASE_URL: this.config.databaseUrl,
       REDIS_URL: this.config.redisUrl,
       DEFAULT_LLM_PROVIDER: this.config.provider,
+      AI_CC_BASE_URL: this.config.aiCcBaseUrl,
+      AI_CC_API_KEY: this.config.aiCcApiKey,
+      AI_CC_MODEL: this.config.provider === "ai_cc" ? this.config.model : this.config.aiCcModel,
       LOCAL_OPENAI_BASE_URL: `${this.config.ollamaUrl.replace(/\/$/, "")}/v1`,
+      LOCAL_OPENAI_API_KEY: "ollama",
       OLLAMA_BASE_URL: this.config.ollamaUrl,
-      LOCAL_OPENAI_MODEL: this.config.model,
-      LOCAL_OPENAI_FALLBACK_MODEL: this.config.fallbackModel,
-      LOCAL_OPENAI_THINK: String(this.config.think),
+      LOCAL_OPENAI_MODEL: this.config.provider === "local" ? this.config.model : this.config.ollamaModel,
+      LOCAL_OPENAI_FALLBACK_MODEL: this.config.provider === "local" ? this.config.fallbackModel : this.config.ollamaFallbackModel,
+      LOCAL_OPENAI_THINK: String(this.config.provider === "local" ? this.config.think : this.config.ollamaThink),
       DEVOPS_AGENT_DATA_DIR: this.config.dataDirectory,
       DEVOPS_AGENT_LOGS_DIR: this.paths.logsDir
     };
