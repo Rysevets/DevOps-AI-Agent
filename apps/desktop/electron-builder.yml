@@ -1,6 +1,5 @@
 appId: ai.devops-agent.desktop
 productName: DevOps Agent
-executableName: devops-agent
 electronVersion: 33.4.11
 npmRebuild: false
 buildDependenciesFromSource: false

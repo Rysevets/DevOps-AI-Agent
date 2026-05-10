@@ -1,11 +1,13 @@
 import { app, BrowserWindow, clipboard, ipcMain, shell } from "electron";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { loadDesktopConfig, updateDesktopConfig, type DesktopConfig } from "./configManager.js";
 import { runHealthcheck, type HealthReport } from "./healthcheck.js";
 import { ProcessManager } from "./processManager.js";
 import { resolveRuntimePaths, type RuntimePaths } from "./runtimePaths.js";
 import { setupWizardHtml } from "./setupWizard.js";
 
+const dirname = path.dirname(fileURLToPath(import.meta.url));
 let mainWindow: BrowserWindow | null = null;
 let processManager: ProcessManager | null = null;
 let lastHealth: HealthReport | null = null;
@@ -26,7 +28,6 @@ app.whenReady().then(async () => {
   currentConfig = loadDesktopConfig(runtimePaths);
   processManager = new ProcessManager(runtimePaths, currentConfig);
   mainWindow = createMainWindow();
-  await loadStartupScreen();
 
   const result = await processManager.start();
   lastHealth = result.health;
@@ -120,15 +121,16 @@ function createMainWindow() {
     minHeight: 720,
     title: "DevOps Agent",
     backgroundColor: "#090b0f",
-    show: true,
+    show: false,
     webPreferences: {
-      preload: path.join(__dirname, "preload.js"),
+      preload: path.join(dirname, "preload.js"),
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true
     }
   });
 
+  window.once("ready-to-show", () => window.show());
   window.webContents.setWindowOpenHandler(({ url }) => {
     void shell.openExternal(url);
     return { action: "deny" };
@@ -137,35 +139,4 @@ function createMainWindow() {
     window.webContents.openDevTools({ mode: "detach" });
   }
   return window;
-}
-
-async function loadStartupScreen() {
-  if (!mainWindow) return;
-  const html = `<!doctype html>
-    <html lang="ru">
-      <head>
-        <meta charset="utf-8" />
-        <meta name="viewport" content="width=device-width, initial-scale=1" />
-        <title>DevOps Agent</title>
-        <style>
-          :root { color-scheme: dark; }
-          html, body { height:100%; margin:0; overflow:hidden; background:#090b0f; color:#d8dee9; }
-          body { display:grid; place-items:center; font:13px/1.5 Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
-          .panel { width:min(520px, calc(100vw - 48px)); border:1px solid #26303c; border-radius:8px; background:#11151c; padding:20px; }
-          h1 { margin:0 0 8px; font-size:18px; }
-          p { margin:0; color:#8b95a5; }
-          .bar { height:3px; margin-top:18px; overflow:hidden; border-radius:999px; background:#1a222d; }
-          .bar::before { content:""; display:block; width:38%; height:100%; background:#44c7a1; animation:move 1.2s infinite ease-in-out; }
-          @keyframes move { 0% { transform:translateX(-110%); } 100% { transform:translateX(280%); } }
-        </style>
-      </head>
-      <body>
-        <section class="panel">
-          <h1>DevOps Agent запускается</h1>
-          <p>Поднимаю локальный API, worker и web runtime. Если зависимость не готова, откроется мастер диагностики.</p>
-          <div class="bar"></div>
-        </section>
-      </body>
-    </html>`;
-  await mainWindow.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`);
 }

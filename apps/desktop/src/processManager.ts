@@ -38,7 +38,7 @@ export class ProcessManager {
     try {
       assertDesktopHost(this.config.host);
       this.config.apiPort = await findFreePort(DESKTOP_HOST);
-      this.config.webPort = await findFreePort(DESKTOP_HOST, this.config.apiPort + 1);
+      this.config.webPort = await findFreePort(DESKTOP_HOST);
       saveDesktopConfig(this.paths, this.config);
       this.desktopLogger.write(`Starting desktop runtime api=${this.config.apiPort} web=${this.config.webPort}`);
 
@@ -53,7 +53,6 @@ export class ProcessManager {
     } catch (error) {
       this.desktopLogger.write(`Runtime failed: ${error instanceof Error ? error.stack ?? error.message : String(error)}`);
       const health = await runHealthcheck(this.config);
-      await this.stopStartedProcesses();
       return { ok: false, health, error: error instanceof Error ? error.message : String(error) };
     }
   }
@@ -120,10 +119,6 @@ export class ProcessManager {
     await terminateProcess(managed.process);
     managed.logger.close();
     this.processes.delete(name);
-  }
-
-  private async stopStartedProcesses() {
-    await Promise.all(Array.from(this.processes.keys()).map((name) => this.stopProcess(name)));
   }
 
   private commonEnv(): NodeJS.ProcessEnv {

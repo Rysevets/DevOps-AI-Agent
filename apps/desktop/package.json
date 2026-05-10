@@ -8,7 +8,7 @@
     "email": "rindellspin@gmail.com"
   },
   "homepage": "https://github.com/Rysevets/DevOps-AI-Agent",
-  "type": "commonjs",
+  "type": "module",
   "main": "dist/main.js",
   "scripts": {
     "build": "tsc -p tsconfig.json",

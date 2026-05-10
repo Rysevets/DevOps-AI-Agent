@@ -1,6 +1,9 @@
 import { app } from "electron";
 import { existsSync } from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const dirname = path.dirname(fileURLToPath(import.meta.url));
 
 export type RuntimePaths = {
   appRoot: string;
@@ -37,7 +40,7 @@ export function resolveRuntimePaths(): RuntimePaths {
 
 function findAppRoot() {
   const candidates = [
-    path.resolve(__dirname, "../../.."),
+    path.resolve(dirname, "../../.."),
     path.resolve(process.cwd(), "../.."),
     process.cwd()
   ];
