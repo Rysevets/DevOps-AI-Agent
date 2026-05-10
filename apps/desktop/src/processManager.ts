@@ -135,6 +135,20 @@ export class ProcessManager {
       LOCAL_AUTH_TOKEN: this.config.localAuthToken,
       DATABASE_URL: this.config.databaseUrl,
       REDIS_URL: this.config.redisUrl,
+      AGENT_WORKSPACE: process.env.AGENT_WORKSPACE ?? path.join(this.config.dataDirectory, "workspace"),
+      AUDIT_SECRET_SALT: process.env.AUDIT_SECRET_SALT ?? this.config.localAuthToken,
+      LOCAL_RUNNER_ENABLED: process.env.LOCAL_RUNNER_ENABLED ?? "true",
+      LOCAL_RUNNER_MODE: process.env.LOCAL_RUNNER_MODE ?? "assist",
+      LOCAL_RUNNER_RUN_AS_USER: process.env.LOCAL_RUNNER_RUN_AS_USER ?? process.env.USER ?? "operator",
+      AGENT_ALLOWED_WORKSPACES: process.env.AGENT_ALLOWED_WORKSPACES ?? this.config.dataDirectory,
+      AGENT_ENABLED_CAPABILITIES:
+        process.env.AGENT_ENABLED_CAPABILITIES ?? "shell,filesystem,git,docker,ssh,logs,security_audit,cicd_generator,computer_use,desktop_use",
+      AGENT_SSH_ALLOWED_HOSTS: process.env.AGENT_SSH_ALLOWED_HOSTS ?? "*",
+      COMPUTER_USE_BROWSER_PATH: process.env.COMPUTER_USE_BROWSER_PATH ?? findBrowserPath(),
+      COMPUTER_USE_HEADLESS: process.env.COMPUTER_USE_HEADLESS ?? "true",
+      COMPUTER_USE_VIEWPORT_WIDTH: process.env.COMPUTER_USE_VIEWPORT_WIDTH ?? "1280",
+      COMPUTER_USE_VIEWPORT_HEIGHT: process.env.COMPUTER_USE_VIEWPORT_HEIGHT ?? "800",
+      DESKTOP_USE_ENABLED: process.env.DESKTOP_USE_ENABLED ?? "true",
       DEFAULT_LLM_PROVIDER: this.config.provider,
       AI_CC_BASE_URL: this.config.aiCcBaseUrl,
       AI_CC_API_KEY: this.config.aiCcApiKey,
@@ -193,4 +207,19 @@ function terminateProcess(child: ChildProcess) {
 
 function delay(ms: number) {
   return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function findBrowserPath() {
+  const candidates =
+    process.platform === "win32"
+      ? [
+          "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+          "C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe",
+          "C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe"
+        ]
+      : process.platform === "darwin"
+        ? ["/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge"]
+        : ["/usr/bin/google-chrome", "/usr/bin/google-chrome-stable", "/usr/bin/chromium", "/usr/bin/chromium-browser"];
+
+  return candidates.find((candidate) => existsSync(candidate));
 }
