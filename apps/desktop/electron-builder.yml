@@ -47,6 +47,9 @@ mac:
 linux:
   category: Utility
   maintainer: Rysevets <rindellspin@gmail.com>
+  desktop:
+    Exec: env -u ELECTRON_RUN_AS_NODE /usr/bin/devops-agent %U
+    StartupWMClass: "@devops-agent/desktop"
   target:
     - AppImage
     - deb

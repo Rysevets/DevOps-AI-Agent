@@ -18,9 +18,8 @@ export function resolveRuntimePaths(): RuntimePaths {
   const configDir = path.join(userDataDir, "config");
   const logsDir = path.join(userDataDir, "logs");
   const tempDir = path.join(userDataDir, "runtime");
-  const appRoot = findAppRoot();
   const packagedRuntime = path.join(process.resourcesPath, "runtime");
-  const runtimeRoot = app.isPackaged && existsSync(packagedRuntime) ? packagedRuntime : appRoot;
+  const runtimeRoot = app.isPackaged && existsSync(packagedRuntime) ? packagedRuntime : findAppRoot();
   return {
     appRoot: runtimeRoot,
     userDataDir,

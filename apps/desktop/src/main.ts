@@ -29,12 +29,13 @@ app.on("second-instance", () => {
 
 app.whenReady().then(async () => {
   bootstrapLog("electron ready");
-  runtimePaths = resolveRuntimePaths();
-  currentConfig = loadDesktopConfig(runtimePaths);
-  processManager = new ProcessManager(runtimePaths, currentConfig);
   mainWindow = createMainWindow();
   revealMainWindow();
   await loadStartupScreen();
+
+  runtimePaths = resolveRuntimePaths();
+  currentConfig = loadDesktopConfig(runtimePaths);
+  processManager = new ProcessManager(runtimePaths, currentConfig);
 
   const result = await processManager.start();
   lastHealth = result.health;
