@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
-import { fetchProjects, fetchServers, saveServer, type ProjectInventoryRecord, type ServerInventoryRecord } from "../lib/api";
+import { deleteServerSudoPassword, fetchProjects, fetchServerSecretStatus, fetchServers, saveServer, saveServerSudoPassword, type ProjectInventoryRecord, type ServerInventoryRecord } from "../lib/api";
 import { describeActiveTarget } from "../lib/activeTarget";
 import { buildServerPlaybooks } from "../lib/actionCenter";
 import { resolveLinkedProjectForServer } from "../lib/inventoryLinks";
@@ -19,6 +19,9 @@ export function ServersConsole() {
   const [statusFilter, setStatusFilter] = useState("all");
   const [activity, setActivity] = useState("");
   const [saving, setSaving] = useState(false);
+  const [sudoPassword, setSudoPassword] = useState("");
+  const [sudoSecretStatus, setSudoSecretStatus] = useState<{ configured: boolean; updatedAt?: string | null }>({ configured: false });
+  const [savingSecret, setSavingSecret] = useState(false);
   const [draft, setDraft] = useState({ name: "", host: "", port: "22", username: "", authType: "ssh_key", sshCommand: "", tags: "", projectId: "" });
 
   useEffect(() => {
@@ -82,6 +85,10 @@ export function ServersConsole() {
       tags: (selectedServer.tags ?? []).join(", "),
       projectId: selectedServer.project_id ?? ""
     });
+    setSudoPassword("");
+    fetchServerSecretStatus(DEFAULT_USER_ID, serverLabel(selectedServer))
+      .then((status) => setSudoSecretStatus({ configured: status.sudoPasswordConfigured, updatedAt: status.updatedAt }))
+      .catch(() => setSudoSecretStatus({ configured: false }));
   }, [selectedServer?.id, selectedServer?.host, selectedServer?.port, selectedServer?.username, selectedServer?.name, selectedServer?.project_id]);
 
   const metrics = useMemo(() => {
@@ -125,6 +132,35 @@ export function ServersConsole() {
       setActivity(error instanceof Error ? error.message : String(error));
     } finally {
       setSaving(false);
+    }
+  }
+
+  async function saveSudoSecret() {
+    if (!selectedServer || !sudoPassword) return;
+    setSavingSecret(true);
+    try {
+      const status = await saveServerSudoPassword({ userId: DEFAULT_USER_ID, sshTarget: serverLabel(selectedServer), password: sudoPassword });
+      setSudoPassword("");
+      setSudoSecretStatus({ configured: status.sudoPasswordConfigured, updatedAt: status.updatedAt });
+      setActivity(`Sudo-пароль сохранён для ${serverLabel(selectedServer)}. Пароль не передается в чат и не показывается агенту.`);
+    } catch (error) {
+      setActivity(error instanceof Error ? error.message : String(error));
+    } finally {
+      setSavingSecret(false);
+    }
+  }
+
+  async function removeSudoSecret() {
+    if (!selectedServer) return;
+    setSavingSecret(true);
+    try {
+      await deleteServerSudoPassword({ userId: DEFAULT_USER_ID, sshTarget: serverLabel(selectedServer) });
+      setSudoSecretStatus({ configured: false });
+      setActivity(`Sudo-пароль удалён для ${serverLabel(selectedServer)}.`);
+    } catch (error) {
+      setActivity(error instanceof Error ? error.message : String(error));
+    } finally {
+      setSavingSecret(false);
     }
   }
 
@@ -358,6 +394,38 @@ export function ServersConsole() {
 
             <section className="panel">
               <div className="panelTitle">Заметки оператора</div>
+              {selectedServer ? (
+                <section className="secretBox">
+                  <div className="panelTitle">Root / sudo доступ</div>
+                  <p className="muted">
+                    Для команд с `sudo` агент использует этот пароль только как stdin к `sudo -S`; пароль не попадает в чат, prompt, command preview или terminal logs.
+                  </p>
+                  <div className="consoleMetaWrap">
+                    <span className={`sessionBadge ${sudoSecretStatus.configured ? "ok" : "warn"}`}>
+                      {sudoSecretStatus.configured ? "sudo-пароль сохранён" : "sudo-пароль не задан"}
+                    </span>
+                    {sudoSecretStatus.updatedAt ? <span className="metaBadge">обновлён {new Date(sudoSecretStatus.updatedAt).toLocaleString()}</span> : null}
+                  </div>
+                  <label>
+                    Sudo password
+                    <input
+                      type="password"
+                      value={sudoPassword}
+                      onChange={(event) => setSudoPassword(event.target.value)}
+                      placeholder="Введите пароль sudo для этого сервера"
+                      autoComplete="new-password"
+                    />
+                  </label>
+                  <div className="approvalActionsBar">
+                    <button disabled={savingSecret || !sudoPassword} onClick={saveSudoSecret}>
+                      {savingSecret ? "Сохраняю..." : "Сохранить sudo-пароль"}
+                    </button>
+                    <button disabled={savingSecret || !sudoSecretStatus.configured} onClick={removeSudoSecret}>
+                      Удалить
+                    </button>
+                  </div>
+                </section>
+              ) : null}
               <p className="muted">
                 Inventory records — это metadata для оператора. Discovery берется из реальной истории SSH-команд, а сохранение сервера здесь закрепляет стабильное имя,
                 теги и предпочтительные параметры подключения.

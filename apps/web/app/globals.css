@@ -617,6 +617,20 @@ dd {
   font-size: 14px;
 }
 
+.secretBox {
+  display: grid;
+  gap: 9px;
+  padding: 10px;
+  border: 1px solid rgba(244, 184, 96, 0.35);
+  border-radius: 7px;
+  background: rgba(244, 184, 96, 0.06);
+}
+
+.secretBox label {
+  display: grid;
+  gap: 5px;
+}
+
 .codeBlock,
 .commandCard details {
   border: 1px solid var(--code-border);

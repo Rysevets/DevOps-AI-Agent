@@ -13,7 +13,7 @@ export abstract class CommandTool implements AgentTool {
 
   constructor(protected readonly permissionEngine = new PermissionEngine(), protected readonly localRunner = new LocalRunner()) {}
 
-  protected async runCommand(request: ToolCallRequest, command: string, options: { cwd?: string; timeoutMs?: number; allowOutsideWorkspacePaths?: boolean } = {}): Promise<ToolCallResult> {
+  protected async runCommand(request: ToolCallRequest, command: string, options: { cwd?: string; timeoutMs?: number; allowOutsideWorkspacePaths?: boolean; stdin?: string } = {}): Promise<ToolCallResult> {
     const capabilityBlock = this.localRunner.guardTool(this.name);
     if (capabilityBlock) return capabilityBlock;
     const cwd = options.cwd ?? process.cwd();
@@ -33,6 +33,7 @@ export abstract class CommandTool implements AgentTool {
         timeout: options.timeoutMs ?? 120_000,
         reject: false,
         all: true,
+        input: options.stdin,
         env: { ...process.env, FORCE_COLOR: "0" }
       });
       const output = redactSecrets(result.all ?? "");
