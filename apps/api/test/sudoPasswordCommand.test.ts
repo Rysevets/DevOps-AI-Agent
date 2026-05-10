@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { commandNeedsSudo, withSudoPasswordFunction } from "../src/runtime/sudoPasswordCommand.js";
+import { commandNeedsSudo, rewriteSudoInvocations, withSudoPasswordFunction } from "../src/runtime/sudoPasswordCommand.js";
 
 describe("sudo password command wrapper", () => {
   it("detects real sudo commands without matching ordinary words", () => {
@@ -12,6 +12,15 @@ describe("sudo password command wrapper", () => {
     const wrapped = withSudoPasswordFunction("sudo mkdir -p /srv/gitlab\nsudo chown root:root /srv/gitlab");
     expect(wrapped).toContain("read -r __DEVOPS_SUDO_PASSWORD");
     expect(wrapped).toContain("command sudo -S -p ''");
-    expect(wrapped).toContain("sudo -v && sudo mkdir");
+    expect(wrapped).toContain("__devops_sudo -v");
+    expect(wrapped).toContain("__devops_sudo mkdir -p /srv/gitlab");
+    expect(wrapped).toContain("__devops_sudo chown root:root /srv/gitlab");
+    expect(wrapped).not.toMatch(/(^|[;&|]\s*)sudo mkdir -p \/srv\/gitlab/m);
+  });
+
+  it("rewrites sudo calls after shell separators without touching ordinary words", () => {
+    const rewritten = rewriteSudoInvocations("echo nosudo; sudo id\nif true; then sudo whoami; fi");
+    expect(rewritten).toContain("echo nosudo; __devops_sudo id");
+    expect(rewritten).toContain("then __devops_sudo whoami");
   });
 });
