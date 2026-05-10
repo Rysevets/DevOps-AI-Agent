@@ -581,7 +581,27 @@ export class AgentCore {
     projectTarget: ProjectTargetProfile | null = null
   ): Omit<ToolCallRequest, "sessionId" | "userId"> | null {
     const host = findRecentSshTarget(history) ?? preferredHost(projectTarget, projectProfile);
-    if (!host || !/(сервер|server|ssh|удален|remote)/i.test(message)) return null;
+    if (!host) return null;
+    if (isDockerInstallRequest(message)) {
+      return {
+        tool: "ssh",
+        action: "run_remote_command",
+        input: {
+          host,
+          command: buildUbuntuDockerInstallCommand(),
+          summaryKind: "docker_install",
+          __approvalPreview: {
+            reason: [
+              `Нужно подтверждение на установку Docker на сервере ${host}.`,
+              "Команда установит docker.io из доступных Ubuntu repositories, включит docker service и поставит Docker Compose только если подходящий пакет доступен.",
+              "Если docker-compose-plugin отсутствует без официального Docker repo, установка Docker не будет завалена из-за одного недоступного compose-пакета."
+            ].join(" "),
+            target: host
+          }
+        }
+      };
+    }
+    if (!/(сервер|server|ssh|удален|remote)/i.test(message)) return null;
     if (/(docker|докер).*(version|верс)|(?:version|верс).*(docker|докер)/i.test(message)) {
       return { tool: "ssh", action: "run_remote_command", input: { host, command: "docker --version || podman --version" } };
     }
@@ -884,6 +904,26 @@ export class AgentCore {
 
     if (/(audit|аудит|проверь\s+сервер|server\s+audit|security\s+audit)/i.test(message)) {
       return { tool: "ssh", action: "server_baseline_audit", input: { host } };
+    }
+
+    if (isDockerInstallRequest(message)) {
+      return {
+        tool: "ssh",
+        action: "run_remote_command",
+        input: {
+          host,
+          command: buildUbuntuDockerInstallCommand(),
+          summaryKind: "docker_install",
+          __approvalPreview: {
+            reason: [
+              `Нужно подтверждение на установку Docker на сервере ${host}.`,
+              "Команда установит docker.io из доступных Ubuntu repositories, включит docker service и поставит Docker Compose только если подходящий пакет доступен.",
+              "Если docker-compose-plugin отсутствует без официального Docker repo, установка Docker не будет завалена из-за одного недоступного compose-пакета."
+            ].join(" "),
+            target: host
+          }
+        }
+      };
     }
 
     const gitLabVerify = this.detectRemoteGitLabVerifyIntent(message, history, projectProfile, projectTarget);
@@ -1525,6 +1565,24 @@ function buildDockerAppPreflightCommand(input: { installDir: string; repoUrl: st
     "docker ps -a --filter \"label=com.docker.compose.project=$app_name\" --format '{{.Names}}\\t{{.Image}}\\t{{.Status}}\\t{{.Ports}}' 2>/dev/null || true",
     "printf 'DOCKER_APP_PREFLIGHT_%s_STATUS=%s\\n' \"$(printf '%s' \"$app_name\" | tr '[:lower:]-' '[:upper:]_')\" \"$status\"",
     "printf 'DOCKER_APP_PREFLIGHT_STATUS=%s\\n' \"$status\""
+  ].join("\n");
+}
+
+function isDockerInstallRequest(message: string) {
+  if (/(gitlab|гитлаб)/i.test(message)) return false;
+  return /(установи|установить|install|поставь|поставить)/i.test(message) && /(docker|докер)/i.test(message);
+}
+
+function buildUbuntuDockerInstallCommand() {
+  return [
+    "set -e",
+    "sudo apt-get update",
+    "sudo apt-get install -y docker.io",
+    "if apt-cache show docker-compose-plugin >/dev/null 2>&1; then sudo apt-get install -y docker-compose-plugin; elif apt-cache show docker-compose >/dev/null 2>&1; then sudo apt-get install -y docker-compose; else echo 'Docker Compose package not found in enabled APT repositories; Docker Engine will still be installed.'; fi",
+    "sudo systemctl enable --now docker",
+    "docker --version || sudo docker --version",
+    "docker compose version 2>/dev/null || docker-compose version 2>/dev/null || echo 'Docker Compose CLI is not installed from current repositories.'",
+    "sudo systemctl is-active docker"
   ].join("\n");
 }
 

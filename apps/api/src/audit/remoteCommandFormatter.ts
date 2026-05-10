@@ -8,6 +8,7 @@ export function formatRemoteCommandSummary(input: { output: string; error?: stri
   if (kind === "docker_version") return dockerVersion(text, input.host);
   if (kind === "docker_engine_plugins") return dockerEnginePlugins(text, input.host);
   if (kind === "docker_compose_plugin") return dockerComposePlugin(text, input.host);
+  if (kind === "docker_install") return dockerInstall(text, input.host, input.exitCode);
   if (kind === "gitlab_detection") return gitlabDetection(text, input.host);
   if (kind === "gitlab_preflight") return gitlabPreflight(text, input.host);
   if (kind === "gitlab_deploy_plan") return gitlabDeployPlan(text, input.host);
@@ -117,6 +118,26 @@ function dockerComposePlugin(output: string, host?: string) {
     summarizeCommandSection("legacy docker-compose", legacy),
     "",
     "Ограничение: версии выше являются пересказом только фактического вывода команд; если команда недоступна или прав недостаточно, нужен отдельный read-only шаг."
+  ].join("\n");
+}
+
+function dockerInstall(output: string, host?: string, exitCode?: number | null) {
+  const dockerOk = /Docker version/i.test(output) || /\bactive\b/i.test(output);
+  const composeOk = /Docker Compose version|docker-compose version/i.test(output);
+  const composeMissing = /Docker Compose CLI is not installed|Docker Compose package not found|Unable to locate package docker-compose-plugin/i.test(output);
+  return [
+    exitCode === 0
+      ? `Установка Docker на сервере${host ? ` ${host}` : ""} завершена.`
+      : `Установка Docker на сервере${host ? ` ${host}` : ""} завершилась с ошибкой.`,
+    "",
+    "Что видно по выводу:",
+    dockerOk ? "- Docker Engine установлен или сервис docker активен." : "- Docker Engine не подтвержден по текущему выводу.",
+    composeOk ? "- Docker Compose доступен." : composeMissing ? "- Docker Compose не найден в подключенных APT repositories; Docker Engine мог установиться без Compose." : "- Docker Compose не подтвержден по текущему выводу.",
+    "",
+    "Следующий шаг:",
+    composeOk
+      ? "- выполнить read-only проверку `docker --version`, `docker compose version` и `sudo docker ps`."
+      : "- если нужен именно Compose v2 plugin, подключить официальный Docker APT repository и установить `docker-ce`, `docker-ce-cli`, `containerd.io`, `docker-buildx-plugin`, `docker-compose-plugin` отдельным approval."
   ].join("\n");
 }
 
@@ -517,6 +538,8 @@ function describeRemoteOperation(kind: string) {
       return "Проверка Docker Engine plugins";
     case "docker_compose_plugin":
       return "Проверка Docker Compose";
+    case "docker_install":
+      return "Установка Docker";
     case "gitlab_detection":
       return "Проверка наличия GitLab";
     case "gitlab_preflight":
