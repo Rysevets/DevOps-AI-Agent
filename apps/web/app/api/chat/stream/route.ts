@@ -1,10 +1,10 @@
-import { backendUrl } from "../../backend";
+import { backendFetch } from "../../backend";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 export async function POST(request: Request) {
-  const response = await fetch(backendUrl("/api/chat/stream"), {
+  const response = await backendFetch("/api/chat/stream", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: await request.text(),

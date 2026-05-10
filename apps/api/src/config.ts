@@ -13,7 +13,10 @@ dotenv.config(envPath ? { path: envPath } : undefined);
 
 export const config = {
   nodeEnv: process.env.NODE_ENV ?? "development",
-  port: Number(process.env.API_PORT ?? 4000),
+  desktopMode: process.env.DESKTOP_MODE === "true",
+  host: process.env.DESKTOP_MODE === "true" ? "127.0.0.1" : process.env.HOST ?? process.env.API_HOST ?? "0.0.0.0",
+  port: Number(process.env.PORT ?? process.env.API_PORT ?? 4000),
+  localAuthToken: process.env.LOCAL_AUTH_TOKEN ?? "",
   databaseUrl: process.env.DATABASE_URL ?? "postgres://devops:devops@localhost:5432/devops_agent",
   redisUrl: process.env.REDIS_URL ?? "redis://localhost:6379",
   defaultProvider: process.env.DEFAULT_LLM_PROVIDER ?? "ai_cc",

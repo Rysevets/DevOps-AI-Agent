@@ -1,0 +1,30 @@
+{
+  "name": "@devops-agent/desktop",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Desktop shell for DevOps Agent",
+  "author": {
+    "name": "Rysevets",
+    "email": "rindellspin@gmail.com"
+  },
+  "homepage": "https://github.com/Rysevets/DevOps-AI-Agent",
+  "type": "module",
+  "main": "dist/main.js",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "dev": "npm run build && electron .",
+    "pack": "npm run build && electron-builder --dir --config.npmRebuild=false",
+    "dist": "npm run build && electron-builder --config.npmRebuild=false"
+  },
+  "dependencies": {
+    "@devops-agent/api": "0.1.0",
+    "@devops-agent/worker": "0.1.0"
+  },
+  "devDependencies": {
+    "@types/node": "^20.14.10",
+    "app-builder-bin": "^5.0.0-alpha.10",
+    "electron": "33.4.11",
+    "electron-builder": "^25.1.8",
+    "typescript": "^5.4.5"
+  }
+}

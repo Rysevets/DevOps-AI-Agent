@@ -1,0 +1,56 @@
+appId: ai.devops-agent.desktop
+productName: DevOps Agent
+electronVersion: 33.4.11
+npmRebuild: false
+buildDependenciesFromSource: false
+icon: assets/icon.png
+directories:
+  output: dist-packages
+files:
+  - dist/**
+  - package.json
+extraResources:
+  - from: ../../apps/api/dist
+    to: runtime/apps/api/dist
+  - from: ../../apps/api/package.json
+    to: runtime/apps/api/package.json
+  - from: ../../apps/worker/dist
+    to: runtime/apps/worker/dist
+  - from: ../../apps/worker/package.json
+    to: runtime/apps/worker/package.json
+  - from: ../../apps/web/.next/standalone
+    to: runtime/apps/web/standalone
+  - from: ../../apps/web/.next/static
+    to: runtime/apps/web/standalone/apps/web/.next/static
+  - from: ../../apps/web/public
+    to: runtime/apps/web/standalone/apps/web/public
+  - from: ../../packages
+    to: runtime/packages
+  - from: ../../node_modules
+    to: runtime/node_modules
+    filter:
+      - "**/*"
+      - "!**/.cache/**"
+  - from: ../../package.json
+    to: runtime/package.json
+  - from: ../../package-lock.json
+    to: runtime/package-lock.json
+win:
+  target:
+    - nsis
+  artifactName: DevOps-Agent-Setup.${ext}
+mac:
+  target:
+    - dmg
+  artifactName: DevOps-Agent.${ext}
+linux:
+  category: Utility
+  maintainer: Rysevets <rindellspin@gmail.com>
+  target:
+    - AppImage
+    - deb
+  artifactName: DevOps-Agent.${ext}
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true

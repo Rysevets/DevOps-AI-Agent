@@ -12,6 +12,16 @@
     "dev": "npm run dev --workspaces --if-present",
     "dev:api": "npm run dev -w @devops-agent/api",
     "dev:web": "npm run dev -w @devops-agent/web",
+    "build:shared": "npm run build -w @devops-agent/shared",
+    "build:api": "npm run build:shared && npm run build -w @devops-agent/api",
+    "build:worker": "npm run build -w @devops-agent/worker",
+    "build:web": "npm run build:shared && npm run build -w @devops-agent/web && node scripts/prepare-next-standalone.mjs",
+    "build:desktop": "npm run build -w @devops-agent/desktop",
+    "build:all": "npm run build:api && npm run build:worker && npm run build:web && npm run build:desktop",
+    "desktop:dev": "npm run build:all && npm run dev -w @devops-agent/desktop",
+    "desktop:build": "npm run build:all",
+    "desktop:pack": "npm run build:all && npm run pack -w @devops-agent/desktop",
+    "desktop:dist": "npm run build:all && npm run dist -w @devops-agent/desktop",
     "build": "npm run build --workspaces --if-present",
     "test": "npm run test --workspaces --if-present",
     "evals:api": "npm run evals -w @devops-agent/api",
@@ -21,5 +31,10 @@
   "engines": {
     "node": ">=20.11.0",
     "npm": ">=10.0.0"
+  },
+  "devDependencies": {
+    "app-builder-bin": "5.0.0-alpha.10",
+    "electron": "33.4.11",
+    "electron-builder": "^25.1.8"
   }
 }

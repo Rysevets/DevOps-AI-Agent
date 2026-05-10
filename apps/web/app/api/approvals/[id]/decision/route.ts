@@ -1,10 +1,10 @@
-import { backendUrl } from "../../../backend";
+import { backendFetch } from "../../../backend";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 export async function POST(request: Request, context: { params: { id: string } }) {
-  const response = await fetch(backendUrl(`/api/approvals/${context.params.id}/decision`), {
+  const response = await backendFetch(`/api/approvals/${context.params.id}/decision`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: await request.text(),
