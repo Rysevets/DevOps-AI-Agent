@@ -1,0 +1,27 @@
+name: docker-app-deploy-plan-lifecycle
+input: "подготовь план деплоя приложения"
+context:
+  project:
+    stack: docker
+    repoUrl: https://github.com/example/myapp.git
+    target:
+      environment: staging
+      host: 100.75.157.32
+      installDir: /srv/myapp
+expected:
+  tool: ssh
+  action: run_remote_command
+  summaryKind: docker_app_deploy_plan
+  approval: required
+  workflowKind: docker_app
+  phases:
+    - approval_requested
+    - approved
+    - queued
+    - running
+    - completed
+  policyHooks:
+    - remote_access
+    - read_only
+    - deploy_plan_review
+

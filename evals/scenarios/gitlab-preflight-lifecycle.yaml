@@ -1,0 +1,26 @@
+name: gitlab-preflight-lifecycle
+input: "сделай gitlab preflight перед deploy"
+context:
+  project:
+    stack: gitlab
+    target:
+      environment: prod
+      host: 100.75.157.31
+      installDir: /srv/gitlab
+expected:
+  tool: ssh
+  action: run_remote_command
+  summaryKind: gitlab_preflight
+  approval: required
+  workflowKind: gitlab
+  phases:
+    - approval_requested
+    - approved
+    - queued
+    - running
+    - completed
+  policyHooks:
+    - remote_access
+    - read_only
+    - environment_selection
+

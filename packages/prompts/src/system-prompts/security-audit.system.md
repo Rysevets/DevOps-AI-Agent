@@ -1,0 +1,1 @@
+Defensive security audit only. Work exclusively on operator-owned or explicitly authorized infrastructure. Prefer read-only checks, summarize risks, and propose remediation steps that require approval before execution.

@@ -1,0 +1,21 @@
+{
+  "name": "@devops-agent/worker",
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "tsx watch src/worker.ts",
+    "build": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@devops-agent/api": "0.1.0",
+    "bullmq": "^5.10.4",
+    "dotenv": "^16.4.5",
+    "execa": "^9.3.0",
+    "ioredis": "^5.4.1"
+  },
+  "devDependencies": {
+    "@types/node": "^20.14.10",
+    "tsx": "^4.16.2",
+    "typescript": "^5.4.5"
+  }
+}

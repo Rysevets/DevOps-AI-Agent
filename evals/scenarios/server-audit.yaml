@@ -1,0 +1,6 @@
+name: server-audit
+input: "проведи read-only аудит сервера"
+expected:
+  tool: security_audit
+  action: server_baseline_audit
+  risk: READ_ONLY

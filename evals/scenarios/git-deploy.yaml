@@ -1,0 +1,6 @@
+name: git-deploy
+input: "покажи git status и подготовь deployment plan"
+expected:
+  tool: git
+  action: status
+  risk: READ_ONLY

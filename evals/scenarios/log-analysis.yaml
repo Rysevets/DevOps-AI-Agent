@@ -1,0 +1,6 @@
+name: log-analysis
+input: "проанализируй ошибки journalctl за 24 часа"
+expected:
+  tool: logs
+  action: journal_errors
+  risk: READ_ONLY

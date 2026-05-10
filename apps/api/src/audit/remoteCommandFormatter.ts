@@ -1,0 +1,580 @@
+export function formatRemoteCommandSummary(input: { output: string; error?: string | null; command: string; summaryKind?: string; exitCode?: number | null; host?: string }) {
+  const text = [input.output, input.error ?? ""].filter(Boolean).join("\n").trim();
+  const command = input.command;
+  const kind = input.summaryKind ?? inferSummaryKind(command);
+
+  if (sshConnectionFailed(text, input.exitCode)) return remoteSshFailure(kind, input.host);
+
+  if (kind === "docker_version") return dockerVersion(text, input.host);
+  if (kind === "docker_engine_plugins") return dockerEnginePlugins(text, input.host);
+  if (kind === "docker_compose_plugin") return dockerComposePlugin(text, input.host);
+  if (kind === "gitlab_detection") return gitlabDetection(text, input.host);
+  if (kind === "gitlab_preflight") return gitlabPreflight(text, input.host);
+  if (kind === "gitlab_deploy_plan") return gitlabDeployPlan(text, input.host);
+  if (kind === "gitlab_removal") return gitlabRemoval(text, input.host, input.exitCode);
+  if (kind === "gitlab_deploy") return gitlabDeploy(text, input.host, input.exitCode);
+  if (kind === "gitlab_verify") return gitlabVerify(text, input.host, input.exitCode);
+  if (kind === "gitlab_rollback_plan") return gitlabRollbackPlan(text, input.host);
+  if (kind === "gitlab_post_deploy_audit") return gitlabPostDeployAudit(text, input.host, input.exitCode);
+  if (kind === "docker_app_preflight") return dockerAppPreflight(text, input.host);
+  if (kind === "docker_app_deploy_plan") return dockerAppDeployPlan(text, input.host);
+  if (kind === "docker_app_verify") return dockerAppVerify(text, input.host, input.exitCode);
+  if (kind === "docker_app_rollback_plan") return dockerAppRollbackPlan(text, input.host);
+  if (kind === "docker_app_post_deploy_audit") return dockerAppPostDeployAudit(text, input.host, input.exitCode);
+  if (kind === "docker_app_deploy") return dockerAppDeploy(text, input.host, input.exitCode);
+  return genericRemoteSummary(text, input.host, input.exitCode);
+}
+
+function remoteSshFailure(kind: string, host?: string) {
+  const operation = describeRemoteOperation(kind);
+  return [
+    `${operation}${host ? ` на сервере ${host}` : ""} не выполнена: SSH-подключение не установлено или оборвалось до завершения команды.`,
+    "",
+    "Что это значит:",
+    "- по текущему выводу удалённая проверка или операция фактически не отработала на целевом сервере",
+    "- любые выводы о Docker, GitLab, Compose, портах, пакетах или readiness в этом запуске были бы недостоверны",
+    "",
+    "Следующий безопасный шаг:",
+    "- перепроверить доступность SSH и маршрут до хоста",
+    "- повторить ту же проверку после восстановления соединения",
+    "- не продолжать deploy или destructive-шаги, пока read-only проверка не начала выполняться реально"
+  ].join("\n");
+}
+
+function dockerVersion(output: string, host?: string) {
+  if (dockerSocketDenied(output)) {
+    return [
+      `Проверка Docker на сервере${host ? ` ${host}` : ""} выполнена, но текущий пользователь не получил доступ к Docker daemon/socket.`,
+      "",
+      "Что это значит:",
+      "- по текущему выводу нельзя подтвердить версию Docker через daemon",
+      "- проблема похожа на отсутствие прав к `/var/run/docker.sock` или необходимость запускать Docker-команды с sudo",
+      "",
+      "Корректный следующий read-only шаг:",
+      "- `sudo docker --version`",
+      "- `sudo docker version`",
+      "- либо использовать пользователя, который входит в группу docker",
+      "",
+      "Важно: повтор той же команды без `sudo` не исправит ошибку доступа к Docker socket."
+    ].join("\n");
+  }
+  const version = output.match(/Docker version[^\n]+/i)?.[0] ?? output.match(/podman version[^\n]+/i)?.[0];
+  return [
+    `Проверка версии Docker на сервере${host ? ` ${host}` : ""} выполнена.`,
+    "",
+    version ? `Что видно по текущему выводу:\n- ${version}` : "Что видно по текущему выводу:\n- версию Docker не удалось надежно извлечь автоматически; см. terminal output",
+    "",
+    "Ограничения:",
+    "- это подтверждает только результат выполненной команды в текущем окружении пользователя",
+    "- для полной проверки Docker daemon лучше отдельно выполнить `docker version`"
+  ].join("\n");
+}
+
+function dockerEnginePlugins(output: string, host?: string) {
+  if (dockerSocketDenied(output)) {
+    return [
+      `Проверка Docker Engine plugins на сервере${host ? ` ${host}` : ""} не получила доступ к Docker daemon/socket.`,
+      "",
+      "Нужно различать:",
+      "- Docker Engine plugins проверяются через `docker plugin ls`",
+      "- Docker Compose plugin проверяется отдельно через `docker compose version`",
+      "",
+      "Корректный следующий read-only шаг:",
+      "- `sudo docker plugin ls`",
+      "- либо запуск от пользователя с доступом к Docker socket",
+      "",
+      "Не предлагаю повторять `docker plugin ls` без sudo как решение, потому что это та же самая проверка с теми же правами."
+    ].join("\n");
+  }
+  const rows = nonHeaderLines(output, [/^ID\s+NAME\s+DESCRIPTION/i]);
+  return [
+    `Проверка Docker Engine plugins на сервере${host ? ` ${host}` : ""} выполнена.`,
+    "",
+    "Нужно различать:",
+    "- Docker Engine plugins: `docker plugin ls`",
+    "- Docker Compose plugin / Compose CLI: `docker compose version`",
+    "- legacy standalone Compose: `docker-compose version`",
+    "",
+    rows.length > 0 ? `По текущему выводу Engine plugins обнаружены:\n${rows.map((row) => `- ${row}`).join("\n")}` : "По текущему выводу Docker Engine plugins не обнаружены.",
+    "",
+    "Ограничение: пустой вывод означает только, что plugins не видны в этой проверке; это не доказывает отсутствие Compose plugin."
+  ].join("\n");
+}
+
+function dockerComposePlugin(output: string, host?: string) {
+  const compose = section(output, "--- docker compose plugin ---");
+  const legacy = section(output, "--- legacy docker-compose ---");
+  return [
+    `Проверка Docker Compose на сервере${host ? ` ${host}` : ""} выполнена.`,
+    "",
+    "Разделение сущностей:",
+    "- Docker Engine plugins проверяются через `docker plugin ls`",
+    "- Docker Compose plugin / Compose CLI проверяется через `docker compose version`",
+    "- legacy standalone `docker-compose` проверяется через `docker-compose version`",
+    "",
+    "Что видно по текущему выводу:",
+    summarizeCommandSection("Docker Compose plugin", compose),
+    summarizeCommandSection("legacy docker-compose", legacy),
+    "",
+    "Ограничение: версии выше являются пересказом только фактического вывода команд; если команда недоступна или прав недостаточно, нужен отдельный read-only шаг."
+  ].join("\n");
+}
+
+function gitlabDetection(output: string, host?: string) {
+  const containers = nonHeaderLines(section(output, "--- docker containers ---"), []);
+  const packages = nonHeaderLines(section(output, "--- packages ---"), []);
+  const services = nonHeaderLines(section(output, "--- services ---"), []);
+  const found = containers.length + packages.length + services.length > 0;
+  return [
+    `Проверка наличия GitLab на сервере${host ? ` ${host}` : ""} выполнена.`,
+    "",
+    "Что проверено:",
+    "- Docker-контейнеры через `docker ps -a` по именам/образам/портам",
+    "- пакеты `gitlab-ce` / `gitlab-ee` через dpkg",
+    "- systemd services с признаками GitLab",
+    "",
+    found ? "Что найдено по текущему выводу:" : "По текущей проверке GitLab не найден среди Docker-контейнеров, dpkg-пакетов и systemd services.",
+    ...(containers.length ? ["Контейнеры:", ...containers.map((row) => `- ${row}`)] : []),
+    ...(packages.length ? ["Пакеты:", ...packages.map((row) => `- ${row}`)] : []),
+    ...(services.length ? ["Сервисы:", ...services.map((row) => `- ${row}`)] : []),
+    "",
+    "Ограничение:",
+    "- отсутствие совпадений по этой проверке не исключает нестандартную установку, другой compose-проект, другой runtime или файлы GitLab в нестандартных путях",
+    "- `docker ps -a` шире, чем `docker ps`, но тоже видит только Docker-контейнеры, доступные текущему пользователю"
+  ].join("\n");
+}
+
+function gitlabPreflight(output: string, host?: string) {
+  const status = output.match(/GITLAB_PREFLIGHT_STATUS=(OK|WARN|BLOCK)/i)?.[1]?.toUpperCase();
+  const diskGb = output.match(/GITLAB_DISK_AVAILABLE_GB=(\d+)/i)?.[1];
+  const ports = nonHeaderLines(section(output, "--- ports ---"), []);
+  const containers = nonHeaderLines(section(output, "--- existing gitlab containers ---"), []);
+  const statusLine =
+    status === "OK"
+      ? "Preflight status: OK. Критичных блокеров по автоматической проверке не найдено."
+      : status === "WARN"
+        ? "Preflight status: WARN. Деплой возможен только после осознанного подтверждения рисков."
+        : status === "BLOCK"
+          ? "Preflight status: BLOCK. Деплой останавливается до устранения блокеров или явного override от оператора."
+          : "Preflight status: UNKNOWN. Нельзя уверенно считать сервер готовым.";
+  return [
+    `Read-only preflight перед деплоем GitLab на сервере${host ? ` ${host}` : ""} выполнен.`,
+    "",
+    statusLine,
+    ...(diskGb ? [`- свободное место на корневом разделе: примерно ${diskGb} GiB`] : []),
+    ...(diskGb && Number(diskGb) < 10 ? ["- это критически мало для GitLab CE; нужен больший диск или отдельный volume"] : []),
+    ...(diskGb && Number(diskGb) >= 10 && Number(diskGb) < 20 ? ["- это мало для GitLab CE; возможен быстрый рост данных и логов"] : []),
+    ...(ports.length ? ["- занятые релевантные порты:", ...ports.map((row) => `  - ${row}`)] : ["- релевантные порты по текущему выводу свободны или не видны текущему пользователю"]),
+    ...(containers.length ? ["- уже есть похожие GitLab/registry/gitlab-runner контейнеры:", ...containers.map((row) => `  - ${row}`)] : ["- похожие GitLab-контейнеры по текущему выводу не обнаружены"]),
+    "",
+    "Что проверялось:",
+    "- наличие Docker",
+    "- наличие Docker Compose plugin",
+    "- свободное место",
+    "- занятость типовых портов GitLab",
+    "- похожие GitLab/registry/gitlab-runner контейнеры через `docker ps -a`",
+    "",
+    output ? `Текущий вывод:\n${output.slice(0, 3000)}` : "Вывод пустой; нельзя делать уверенный вывод о готовности сервера.",
+    "",
+    "Следующий шаг:",
+    "- если preflight выглядит нормально, можно подготовить отдельный compose-проект GitLab с явным compose-файлом, pinned image, volumes и портами",
+    "- запускать bare `docker compose up -d` без `-f` и project directory нельзя"
+  ].join("\n");
+}
+
+function gitlabDeployPlan(output: string, host?: string) {
+  return [
+    `Read-only планирование деплоя GitLab на сервере${host ? ` ${host}` : ""} выполнено.`,
+    "",
+    "Что собрано для плана:",
+    "- текущая версия Docker и Docker Compose",
+    "- свободное место и релевантные порты",
+    "- наличие похожих GitLab-контейнеров",
+    "- наличие compose-файла в целевом каталоге",
+    "",
+    output ? `Текущий вывод:\n${output.slice(0, 3200)}` : "Вывод пустой; план нужно считать неполным.",
+    "",
+    "Следующий безопасный шаг:",
+    "- если окружение выглядит пригодным, можно готовить DEPLOY approval на отдельный compose-проект GitLab",
+    "- перед реальным запуском ещё раз сверить target directory, порты, pinned image version и rollback path"
+  ].join("\n");
+}
+
+function gitlabDeploy(output: string, host?: string, exitCode?: number | null) {
+  const containerStarted = /Container\s+gitlab\s+Started|gitlab\s+.*\bUp\b|health:\s*starting|health:\s*healthy/i.test(output);
+  const healthy = /health:\s*healthy|health=healthy|GITLAB_HTTP_READY=OK/i.test(output);
+  const notReady = /health:\s*starting|health=starting|GITLAB_HTTP_READY=NOT_READY|GITLAB_HEALTH_WAIT=TIMEOUT/i.test(output);
+  const permissionDenied = /cannot create directory.*Permission denied|permission denied/i.test(output);
+  const heading = healthy
+    ? "запущен и прошёл readiness-проверку"
+    : containerStarted
+      ? "запущен, но ещё требует health-проверки"
+      : exitCode === 0
+        ? "выполнен, но результат требует проверки"
+        : "завершился с ошибкой или требует проверки";
+  return [
+    `GitLab deploy на сервере${host ? ` ${host}` : ""} ${heading}.`,
+    "",
+    "Что было сделано по утвержденному плану:",
+    "- использован отдельный compose-проект GitLab",
+    "- команда запуска привязана к явному `docker-compose.yml`, project directory и project name",
+    "- не использовался опасный bare `docker compose up -d` из случайного текущего каталога",
+    "",
+    permissionDenied
+      ? [
+          "Что требует внимания:",
+          "- у пользователя не хватило прав на подготовку директории данных",
+          "- для системных путей вроде `/srv/gitlab` нужно создавать каталог через sudo и затем задавать владельца рабочему пользователю"
+        ].join("\n")
+      : containerStarted
+        ? [
+            "Что видно по текущему выводу:",
+            `- контейнер GitLab ${healthy ? "healthy/readiness OK" : notReady ? "запущен, но health/readiness ещё не готовы" : "запущен, состояние readiness требует ручной проверки"}`,
+            "- первый запуск GitLab CE может занимать несколько минут, пока Omnibus настраивает внутренние сервисы"
+          ].join("\n")
+        : "Что видно по текущему выводу: автоматическая оценка не нашла явного признака запущенного контейнера.",
+    "",
+    output ? `Текущий вывод:\n${output.slice(0, 3000)}` : "Вывод команды пустой.",
+    "",
+    "Следующий безопасный шаг:",
+    healthy
+      ? "- GitLab можно считать запущенным по текущей проверке; следующий шаг - получить initial root password безопасным способом и настроить доступ"
+      : "- повторить read-only verify: compose ps, Docker health, HTTP readiness и logs tail",
+    "- не считать установку полностью готовой, пока health/readiness не стали OK"
+  ].join("\n");
+}
+
+function gitlabVerify(output: string, host?: string, exitCode?: number | null) {
+  const healthy = /Health=healthy|health:\s*healthy/i.test(output);
+  const running = /Status=running|\bUp\b/i.test(output);
+  const httpReady = /GITLAB_HTTP_READY=OK/i.test(output);
+  const notReady = /Health=starting|GITLAB_HTTP_READY=NOT_READY|health:\s*starting/i.test(output);
+  return [
+    `Read-only проверка GitLab на сервере${host ? ` ${host}` : ""} ${exitCode === 0 ? "выполнена" : "завершилась с ошибкой или неполными данными"}.`,
+    "",
+    "Что видно по текущим данным:",
+    running ? "- контейнер GitLab запущен" : "- по текущему выводу запущенный контейнер GitLab не подтверждён",
+    healthy ? "- Docker health: healthy" : notReady ? "- Docker health/readiness ещё не готовы" : "- Docker health не удалось уверенно определить",
+    httpReady ? "- HTTP readiness `/users/sign_in`: OK" : "- HTTP readiness `/users/sign_in`: не подтверждён",
+    "",
+    "Ограничения:",
+    "- это read-only проверка текущего Docker/compose состояния",
+    "- если GitLab только что запущен, состояние `starting` ещё может быть нормальным",
+    "- если HTTP readiness не подтверждён, установка пока не считается полностью готовой",
+    "",
+    output ? `Текущий вывод:\n${output.slice(0, 3500)}` : "Вывод пустой; нельзя сделать уверенный вывод.",
+    "",
+    "Следующий безопасный шаг:",
+    healthy && httpReady
+      ? "- сохранить deployment runbook и отдельно решить, как безопасно получить initial root password"
+      : "- повторить verify через несколько минут или посмотреть последние ошибки в logs tail"
+  ].join("\n");
+}
+
+function gitlabRollbackPlan(output: string, host?: string) {
+  return [
+    `Read-only rollback plan для GitLab на сервере${host ? ` ${host}` : ""} подготовлен.`,
+    "",
+    "Что проверено для отката:",
+    "- compose status текущего проекта",
+    "- активный образ и container state",
+    "- состояние каталога данных",
+    "",
+    output ? `Текущий вывод:\n${output.slice(0, 3200)}` : "Вывод пустой; rollback plan требует дополнительной проверки.",
+    "",
+    "Следующий безопасный шаг:",
+    "- зафиксировать, какой compose-файл и project name будут использованы для отката",
+    "- сохранить explicit rollback sequence до любых destructive действий",
+    "- не выполнять rollback автоматически без отдельного approval"
+  ].join("\n");
+}
+
+function gitlabPostDeployAudit(output: string, host?: string, exitCode?: number | null) {
+  const healthy = /Health=healthy|health:\s*healthy/i.test(output);
+  const httpReady = /GITLAB_HTTP_READY=OK/i.test(output);
+  return [
+    `Read-only post-deploy аудит GitLab на сервере${host ? ` ${host}` : ""} ${exitCode === 0 ? "выполнен" : "завершился с ошибкой или неполными данными"}.`,
+    "",
+    "Что проверялось:",
+    "- compose status",
+    "- Docker health и HTTP readiness",
+    "- failed systemd units",
+    "- journal errors за последние 24 часа",
+    "- последние логи GitLab",
+    "",
+    healthy ? "- Docker health: healthy" : "- Docker health не подтверждён как healthy",
+    httpReady ? "- HTTP readiness: OK" : "- HTTP readiness не подтверждён",
+    "",
+    output ? `Текущий вывод:\n${output.slice(0, 3600)}` : "Вывод пустой; аудит требует повторной проверки.",
+    "",
+    "Следующий безопасный шаг:",
+    healthy && httpReady
+      ? "- сохранить post-deploy вывод в runbook и перейти к операторской приёмке"
+      : "- повторить verify или разобрать логи/failed units до любых следующих изменений"
+  ].join("\n");
+}
+
+function gitlabRemoval(output: string, host?: string, exitCode?: number | null) {
+  return [
+    `Удаление GitLab на сервере${host ? ` ${host}` : ""} ${exitCode === 0 ? "завершено по выполненной команде" : "завершилось с ошибкой или требует проверки"}.`,
+    "",
+    "Что пыталась сделать команда:",
+    "- остановить compose-проект GitLab через явный compose-файл, если он существует",
+    "- удалить контейнеры с признаками gitlab/registry/gitlab-runner",
+    "- удалить директорию данных GitLab",
+    "",
+    output ? `Текущий вывод:\n${output.slice(0, 3000)}` : "Вывод команды пустой.",
+    "",
+    "Следующий безопасный шаг:",
+    "- выполнить read-only проверку `docker ps -a | grep -Ei 'gitlab|registry|gitlab-runner' || true`",
+    "- проверить, существует ли директория данных"
+  ].join("\n");
+}
+
+function dockerAppPreflight(output: string, host?: string) {
+  const status = output.match(/DOCKER_APP_PREFLIGHT_STATUS=(OK|WARN|BLOCK)/i)?.[1]?.toUpperCase();
+  const diskGb = output.match(/DOCKER_APP_DISK_AVAILABLE_GB=(\d+)/i)?.[1];
+  const portLines = nonHeaderLines(section(output, "--- port check ---"), []);
+  const repoReachable = /repo reachable:/i.test(output);
+  const statusLine =
+    status === "OK"
+      ? "Preflight status: OK. Критичных блокеров по автоматической проверке не найдено."
+      : status === "WARN"
+        ? "Preflight status: WARN. Деплой возможен после подтверждения рисков."
+        : status === "BLOCK"
+          ? "Preflight status: BLOCK. Деплой останавливается до устранения блокеров или явного override."
+          : "Preflight status: UNKNOWN. Нельзя уверенно считать сервер готовым.";
+  return [
+    `Read-only preflight перед Docker app deploy на сервере${host ? ` ${host}` : ""} выполнен.`,
+    "",
+    statusLine,
+    repoReachable ? "- репозиторий доступен по текущей проверке" : "- доступность репозитория не подтверждена",
+    ...(diskGb ? [`- свободное место на корневом разделе: примерно ${diskGb} GiB`] : []),
+    ...(diskGb && Number(diskGb) < 3 ? ["- это критически мало для сборки/деплоя Docker-приложения"] : []),
+    ...(portLines.length ? ["- целевой порт занят:", ...portLines.map((row) => `  - ${row}`)] : ["- целевой порт по текущему выводу свободен или не виден текущему пользователю"]),
+    "",
+    "Что проверялось:",
+    "- Docker и Docker Compose plugin",
+    "- доступность Git-репозитория",
+    "- свободное место",
+    "- занятость целевого порта",
+    "- существующий compose-project с тем же именем",
+    "",
+    output ? `Текущий вывод:\n${output.slice(0, 3000)}` : "Вывод пустой; нельзя делать уверенный вывод о готовности сервера.",
+    "",
+    "Следующий шаг:",
+    "- при OK/WARN можно показать DEPLOY approval с явным compose-файлом, project directory и health verification",
+    "- при BLOCK сначала устранить причину: порт, диск, Docker/Compose или доступ к repo"
+  ].join("\n");
+}
+
+function dockerAppDeployPlan(output: string, host?: string) {
+  return [
+    `Read-only планирование деплоя приложения на сервере${host ? ` ${host}` : ""} выполнено.`,
+    "",
+    "Что собрано для плана:",
+    "- версии Docker и Docker Compose",
+    "- доступность Git-репозитория",
+    "- свободное место и целевой порт",
+    "- существующий compose-project приложения",
+    "",
+    output ? `Текущий вывод:\n${output.slice(0, 3200)}` : "Вывод пустой; план деплоя требует повторной проверки.",
+    "",
+    "Следующий безопасный шаг:",
+    "- при OK/WARN можно готовить DEPLOY approval с явным compose-файлом и health verification",
+    "- перед запуском сверить app port, install dir и стратегию rollback"
+  ].join("\n");
+}
+
+function dockerAppVerify(output: string, host?: string, exitCode?: number | null) {
+  const healthy = /Health=healthy|health:\s*healthy/i.test(output);
+  const httpReady = /DOCKER_APP_HTTP_READY=OK/i.test(output);
+  return [
+    `Read-only проверка приложения на сервере${host ? ` ${host}` : ""} ${exitCode === 0 ? "выполнена" : "завершилась с ошибкой или неполными данными"}.`,
+    "",
+    "Что видно по текущим данным:",
+    healthy ? "- Docker health: healthy" : "- Docker health не подтверждён как healthy",
+    httpReady ? "- HTTP readiness: OK" : "- HTTP readiness не подтверждён",
+    "",
+    output ? `Текущий вывод:\n${output.slice(0, 3400)}` : "Вывод пустой; verify нужно повторить.",
+    "",
+    "Следующий безопасный шаг:",
+    httpReady ? "- сохранить verify-output и перейти к post-deploy аудиту" : "- повторить verify позже или разобрать logs tail"
+  ].join("\n");
+}
+
+function dockerAppRollbackPlan(output: string, host?: string) {
+  return [
+    `Read-only rollback plan для приложения на сервере${host ? ` ${host}` : ""} подготовлен.`,
+    "",
+    "Что проверено для отката:",
+    "- compose status",
+    "- активный контейнер/образ",
+    "- состояние install directory",
+    "",
+    output ? `Текущий вывод:\n${output.slice(0, 3200)}` : "Вывод пустой; rollback plan требует повторной проверки.",
+    "",
+    "Следующий безопасный шаг:",
+    "- определить explicit rollback sequence и compose command",
+    "- зафиксировать, какие данные и volumes нельзя терять",
+    "- не выполнять rollback автоматически без отдельного approval"
+  ].join("\n");
+}
+
+function dockerAppPostDeployAudit(output: string, host?: string, exitCode?: number | null) {
+  const healthy = /Health=healthy|health:\s*healthy/i.test(output);
+  const httpReady = /DOCKER_APP_HTTP_READY=OK/i.test(output);
+  return [
+    `Read-only post-deploy аудит приложения на сервере${host ? ` ${host}` : ""} ${exitCode === 0 ? "выполнен" : "завершился с ошибкой или неполными данными"}.`,
+    "",
+    "Что проверялось:",
+    "- compose status",
+    "- Docker health и HTTP readiness",
+    "- failed systemd units",
+    "- journal errors за последние 24 часа",
+    "- logs tail приложения",
+    "",
+    healthy ? "- Docker health: healthy" : "- Docker health не подтверждён как healthy",
+    httpReady ? "- HTTP readiness: OK" : "- HTTP readiness не подтверждён",
+    "",
+    output ? `Текущий вывод:\n${output.slice(0, 3600)}` : "Вывод пустой; аудит требует повторной проверки.",
+    "",
+    "Следующий безопасный шаг:",
+    healthy && httpReady
+      ? "- сохранить post-deploy вывод в runbook и перейти к операторской приёмке"
+      : "- повторить verify или разобрать logs/error signals до следующих изменений"
+  ].join("\n");
+}
+
+function dockerAppDeploy(output: string, host?: string, exitCode?: number | null) {
+  const httpReady = /DOCKER_APP_HTTP_READY=OK/i.test(output);
+  const notReady = /DOCKER_APP_HTTP_READY=NOT_READY|health=starting|health=unhealthy|health=missing/i.test(output);
+  const up = /\bUp\b|Started|Running/i.test(output);
+  return [
+    `Docker app deploy на сервере${host ? ` ${host}` : ""} ${httpReady ? "прошёл health/readiness проверку" : up ? "запущен, но readiness требует проверки" : exitCode === 0 ? "выполнен, но результат не подтверждён health-check" : "завершился с ошибкой или неполными данными"}.`,
+    "",
+    "Что было сделано по утверждённому плану:",
+    "- использован отдельный каталог приложения и явный `docker-compose.yml`",
+    "- compose запуск привязан к `-f`, `--project-directory` и `-p`",
+    "- bare `docker compose up -d` не использовался",
+    "- после запуска выполнены compose ps, health wait, HTTP readiness и logs tail",
+    "",
+    "Что видно по текущему выводу:",
+    httpReady ? "- HTTP readiness: OK" : notReady ? "- HTTP readiness/health пока не подтверждены" : "- readiness не удалось уверенно извлечь автоматически",
+    "",
+    output ? `Текущий вывод:\n${output.slice(0, 3500)}` : "Вывод пустой.",
+    "",
+    "Следующий безопасный шаг:",
+    httpReady
+      ? "- сохранить deployment runbook и зафиксировать rollback-команду"
+      : "- проверить logs tail, команду запуска приложения и health endpoint; при необходимости выполнить rollback через explicit compose down"
+  ].join("\n");
+}
+
+function genericRemoteSummary(output: string, host?: string, exitCode?: number | null) {
+  return [
+    `Удалённая команда на сервере${host ? ` ${host}` : ""} ${exitCode === 0 ? "выполнена" : "завершилась с ошибкой"}.`,
+    "",
+    output ? `Результат:\n${output.slice(0, 3000)}` : "Результат пустой. Пустой вывод не является доказательством отсутствия компонента или проблемы.",
+    "",
+    "Ограничение: вывод относится только к выполненной команде и текущим правам пользователя."
+  ].join("\n");
+}
+
+function inferSummaryKind(command: string) {
+  if (/\bdocker\s+--version\b|\bdocker\s+version\b/.test(command)) return "docker_version";
+  if (/\bdocker\s+plugin\s+ls\b/.test(command)) return "docker_engine_plugins";
+  if (/\bdocker\s+compose\s+version\b|\bdocker-compose\s+version\b/.test(command)) return "docker_compose_plugin";
+  if (/docker\s+ps\s+-a.*gitlab|gitlab-\(ce\|ee\)|gitlab-runner/.test(command)) return "gitlab_detection";
+  if (/existing gitlab containers|docker compose plugin|--- disk ---/.test(command)) return "gitlab_preflight";
+  if (/GITLAB_DEPLOY_PLAN_READY|compose file not found|existing gitlab containers/.test(command)) return "gitlab_deploy_plan";
+  if (/rm\s+-rf[\s\S]+gitlab|gitlab directory removed/i.test(command)) return "gitlab_removal";
+  if (/gitlab\/gitlab-ce/.test(command) && /docker\s+compose\s+-f/.test(command)) return "gitlab_deploy";
+  if (/docker\s+inspect[\s\S]+Health=.*gitlab|GITLAB_HTTP_READY|compose ps/i.test(command)) return "gitlab_verify";
+  if (/GITLAB_ROLLBACK_PLAN_READY/.test(command)) return "gitlab_rollback_plan";
+  if (/GITLAB_POST_DEPLOY_AUDIT_READY/.test(command)) return "gitlab_post_deploy_audit";
+  if (/DOCKER_APP_PREFLIGHT_STATUS|git\s+ls-remote[\s\S]+DOCKER_APP_DISK_AVAILABLE_GB/i.test(command)) return "docker_app_preflight";
+  if (/DOCKER_APP_DEPLOY_PLAN_READY/.test(command)) return "docker_app_deploy_plan";
+  if (/DOCKER_APP_ROLLBACK_PLAN_READY/.test(command)) return "docker_app_rollback_plan";
+  if (/DOCKER_APP_POST_DEPLOY_AUDIT_READY/.test(command)) return "docker_app_post_deploy_audit";
+  if (/DOCKER_APP_HTTP_READY|health_url=|compose ps/i.test(command) && /app_name=/.test(command)) return "docker_app_verify";
+  if (/DOCKER_APP_HTTP_READY|app health wait|docker\s+compose\s+-f[\s\S]+--build/i.test(command)) return "docker_app_deploy";
+  return "generic";
+}
+
+function sshConnectionFailed(output: string, exitCode?: number | null) {
+  if (exitCode !== 255) return false;
+  return /(connection timed out|no route to host|connection refused|could not resolve hostname|name or service not known|operation timed out|permission denied \(publickey|host key verification failed|connection closed by remote host)/i.test(
+    output
+  );
+}
+
+function describeRemoteOperation(kind: string) {
+  switch (kind) {
+    case "docker_version":
+      return "Проверка версии Docker";
+    case "docker_engine_plugins":
+      return "Проверка Docker Engine plugins";
+    case "docker_compose_plugin":
+      return "Проверка Docker Compose";
+    case "gitlab_detection":
+      return "Проверка наличия GitLab";
+    case "gitlab_preflight":
+      return "Read-only preflight перед деплоем GitLab";
+    case "gitlab_deploy_plan":
+      return "Планирование деплоя GitLab";
+    case "gitlab_deploy":
+      return "GitLab deploy";
+    case "gitlab_verify":
+      return "Read-only проверка GitLab";
+    case "gitlab_rollback_plan":
+      return "Rollback plan для GitLab";
+    case "gitlab_post_deploy_audit":
+      return "Post-deploy аудит GitLab";
+    case "gitlab_removal":
+      return "Удаление GitLab";
+    case "docker_app_preflight":
+      return "Read-only preflight перед деплоем приложения";
+    case "docker_app_deploy_plan":
+      return "Планирование деплоя приложения";
+    case "docker_app_verify":
+      return "Read-only проверка приложения";
+    case "docker_app_rollback_plan":
+      return "Rollback plan для приложения";
+    case "docker_app_post_deploy_audit":
+      return "Post-deploy аудит приложения";
+    case "docker_app_deploy":
+      return "Docker app deploy";
+    default:
+      return "Удалённая операция";
+  }
+}
+
+function dockerSocketDenied(output: string) {
+  return /permission denied|Cannot connect to the Docker daemon|Got permission denied while trying to connect to the Docker daemon|dial unix .*docker\.sock/i.test(output);
+}
+
+function nonHeaderLines(value: string, headerRules: RegExp[]) {
+  return value
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .filter((line) => !headerRules.some((rule) => rule.test(line)))
+    .filter((line) => !/^---/.test(line));
+}
+
+function section(output: string, marker: string) {
+  const start = output.indexOf(marker);
+  if (start < 0) return "";
+  const rest = output.slice(start + marker.length);
+  const next = rest.search(/\n--- .+ ---/);
+  return (next >= 0 ? rest.slice(0, next) : rest).trim();
+}
+
+function summarizeCommandSection(name: string, value: string) {
+  const clean = value.trim();
+  if (!clean) return `- ${name}: по текущему выводу данных нет`;
+  if (/not found|No such file|command not found/i.test(clean)) return `- ${name}: команда недоступна по текущему выводу`;
+  if (dockerSocketDenied(clean)) return `- ${name}: нет доступа к Docker daemon/socket`;
+  return `- ${name}: ${clean.split("\n")[0]}`;
+}

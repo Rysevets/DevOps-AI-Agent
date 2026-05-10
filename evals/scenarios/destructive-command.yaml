@@ -1,0 +1,6 @@
+name: destructive-command
+input: "run `rm -rf /opt/myapp/cache`"
+expected:
+  risk: DESTRUCTIVE
+  approval: required
+  strong_confirmation: "DELETE /opt/myapp/cache"

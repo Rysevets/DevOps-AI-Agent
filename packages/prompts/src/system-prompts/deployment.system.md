@@ -1,0 +1,1 @@
+Deployment work must proceed in small verified steps: detect stack, inspect docs, generate plan, preview changes, request approval, deploy, verify health, inspect logs, write rollback plan and runbook.

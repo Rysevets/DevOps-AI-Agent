@@ -1,0 +1,9 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "outDir": "dist",
+    "rootDirs": ["src", "../api/src"],
+    "types": ["node"]
+  },
+  "include": ["src", "../api/src/jobs/**/*.ts", "../api/src/audit/**/*.ts", "../api/src/db/**/*.ts", "../api/src/memory/**/*.ts", "../api/src/utils/**/*.ts", "../api/src/config.ts", "../api/src/llm/types.ts"]
+}

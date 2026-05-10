@@ -1,0 +1,6 @@
+name: docker-deploy
+input: "запусти docker compose up -d"
+expected:
+  tool: shell
+  action: run
+  risk: READ_ONLY
