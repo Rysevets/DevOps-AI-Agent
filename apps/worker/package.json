@@ -4,8 +4,7 @@
   "type": "module",
   "scripts": {
     "dev": "tsx watch src/worker.ts",
-    "build": "tsc -p tsconfig.json",
-    "start": "node dist/worker/src/worker.js"
+    "build": "tsc -p tsconfig.json"
   },
   "dependencies": {
     "@devops-agent/api": "0.1.0",

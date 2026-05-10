@@ -15,19 +15,7 @@ const handlers: Record<string, (job: unknown) => Promise<void>> = {
   deployment: async () => undefined
 };
 
-const workers: Worker[] = [];
-
 for (const [queueName, handler] of Object.entries(handlers)) {
-  workers.push(new Worker(queueName, handler, { connection }));
+  new Worker(queueName, handler, { connection });
   console.log(`worker listening: ${queueName}`);
 }
-
-async function shutdown(signal: string) {
-  console.log(`worker shutdown requested: ${signal}`);
-  await Promise.all(workers.map((worker) => worker.close()));
-  await connection.quit();
-  process.exit(0);
-}
-
-process.once("SIGTERM", () => void shutdown("SIGTERM"));
-process.once("SIGINT", () => void shutdown("SIGINT"));
