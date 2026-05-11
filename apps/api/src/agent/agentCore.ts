@@ -470,6 +470,9 @@ export class AgentCore {
     const remoteGitLabVerify = this.detectRemoteGitLabVerifyIntent(message, history, projectProfile, projectTarget);
     if (remoteGitLabVerify) return remoteGitLabVerify;
 
+    const remoteDockerGroup = this.detectRemoteDockerGroupIntent(message, history, projectProfile, projectTarget);
+    if (remoteDockerGroup) return remoteDockerGroup;
+
     const remoteGitLabInstall = this.detectRemoteGitLabInstallIntent(message, history, projectProfile, projectTarget);
     if (remoteGitLabInstall) return remoteGitLabInstall;
 
@@ -697,6 +700,40 @@ export class AgentCore {
       };
     }
     return null;
+  }
+
+  private detectRemoteDockerGroupIntent(
+    message: string,
+    history: { role: string; content: string }[],
+    projectProfile: ProjectProfileRecord | null = null,
+    projectTarget: ProjectTargetProfile | null = null
+  ): Omit<ToolCallRequest, "sessionId" | "userId"> | null {
+    const host = extractSshTarget(message) ?? findRecentSshTarget(history) ?? preferredHost(projectTarget, projectProfile);
+    if (!host) return null;
+    const explicitRequest =
+      /(docker|докер).*(юзер|пользоват|user|group|групп|доступ|socket)|(?:юзер|пользоват|user|group|групп).*(docker|докер)|usermod\s+-aG\s+docker/i.test(message);
+    const retryAfterDockerGroupSuggestion =
+      /(пароль\s+есть|теперь\s+попробуй|попробуй|продолжай|давай|ок|сделай|выполни)/i.test(message) && recentDockerGroupSuggestion(history);
+    if (!explicitRequest && !retryAfterDockerGroupSuggestion) return null;
+    const user = extractDockerGroupUser(message) ?? recentDockerGroupUser(history) ?? sshUserFromHost(host) ?? "$USER";
+    return {
+      tool: "ssh",
+      action: "run_remote_command",
+      input: {
+        host,
+        command: buildDockerGroupMembershipCommand(user),
+        summaryKind: "docker_group_membership",
+        __approvalPreview: {
+          reason: [
+            `Нужно подтверждение на добавление пользователя ${user} в группу docker на сервере ${host}.`,
+            "Это EDIT-действие: меняется групповая принадлежность пользователя.",
+            "Доступ к группе docker фактически дает root-equivalent доступ к хосту через Docker socket.",
+            "После изменения обычно нужен новый SSH-login, чтобы группа применялась к новой сессии."
+          ].join(" "),
+          target: `${host}:docker group`
+        }
+      }
+    };
   }
 
   private detectRemoteGitLabInstallIntent(
@@ -1351,6 +1388,19 @@ function extractJson(raw: string) {
 }
 
 function extractSshTarget(message: string) {
+  const sshLine = message.match(/(?:^|[\n:`])\s*ssh\s+[^\n]+/i)?.[0]?.replace(/^[\n:`\s]+/, "");
+  if (sshLine) {
+    const tokens = splitShell(sshLine);
+    let index = 1;
+    while (index < tokens.length && tokens[index]?.startsWith("-")) {
+      const option = tokens[index] ?? "";
+      index += 1;
+      if (["-o", "-p", "-i", "-F", "-J", "-l"].includes(option) && index < tokens.length) index += 1;
+    }
+    const target = tokens[index];
+    if (target && !target.startsWith("-")) return stripBrackets(target);
+  }
+
   const sshCommand = message.match(/\bssh\s+((?:[a-z_][a-z0-9._-]*@)?(?:\[[0-9a-f:]+\]|[a-z0-9._-]+|\d{1,3}(?:\.\d{1,3}){3})(?::\d+)?)/i)?.[1];
   if (sshCommand) return stripBrackets(sshCommand);
 
@@ -1589,6 +1639,47 @@ function buildUbuntuDockerInstallCommand() {
   ].join("\n");
 }
 
+function buildDockerGroupMembershipCommand(user: string) {
+  const safeUser = user === "$USER" ? '"$USER"' : shellQuote(user);
+  return [
+    "set -e",
+    `target_user=${safeUser}`,
+    "sudo groupadd -f docker",
+    'sudo usermod -aG docker "$target_user"',
+    'id "$target_user"',
+    "printf '%s\\n' '--- docker group ---'",
+    "getent group docker",
+    "printf '%s\\n' 'DOCKER_GROUP_MEMBERSHIP_UPDATED=YES'",
+    "printf '%s\\n' 'A new SSH login is required before non-sudo docker commands see the new group.'"
+  ].join("\n");
+}
+
+function extractDockerGroupUser(message: string) {
+  return (
+    message.match(/usermod\s+-aG\s+docker\s+([a-z_][a-z0-9_.-]*)/i)?.[1] ??
+    message.match(/(?:пользовател[ьяю]|юзер[ау]?|user)\s+([a-z_][a-z0-9_.-]*)/i)?.[1] ??
+    null
+  );
+}
+
+function recentDockerGroupSuggestion(history: { role: string; content: string }[]) {
+  return history
+    .slice(-8)
+    .some((entry) => /usermod\s+-aG\s+docker|добавить\s+пользовател[ья]\s+.*групп[уы]\s+docker|групп[уы]\s+`?docker`?/i.test(entry.content));
+}
+
+function recentDockerGroupUser(history: { role: string; content: string }[]) {
+  for (const entry of history.slice(-8).reverse()) {
+    const user = entry.content.match(/usermod\s+-aG\s+docker\s+([a-z_][a-z0-9_.-]*)/i)?.[1];
+    if (user) return user;
+  }
+  return null;
+}
+
+function sshUserFromHost(host: string) {
+  return host.match(/^([a-z_][a-z0-9_.-]*)@/i)?.[1] ?? null;
+}
+
 function buildDockerAppDeployCommand(input: { installDir: string; repoUrl: string; port: string; healthPath: string; appName: string }) {
   const needsPrivilegedDirectory = /^\/(?:srv|opt|var)\b/.test(input.installDir);
   const prepareDirectory = needsPrivilegedDirectory
@@ -1746,25 +1837,25 @@ function buildGitLabCeComposeCommand(installDir: string, externalUrl: string) {
     "      - ./logs:/var/log/gitlab",
     "      - ./data:/var/opt/gitlab",
     "YAML",
-    'docker compose -f "$install_dir/docker-compose.yml" --project-directory "$install_dir" -p gitlab up -d',
-    'docker compose -f "$install_dir/docker-compose.yml" --project-directory "$install_dir" -p gitlab ps',
+    'sudo docker compose -f "$install_dir/docker-compose.yml" --project-directory "$install_dir" -p gitlab up -d',
+    'sudo docker compose -f "$install_dir/docker-compose.yml" --project-directory "$install_dir" -p gitlab ps',
     "printf '%s\\n' '--- gitlab health wait ---'",
     "deadline=$((SECONDS + 900))",
     "while [ \"$SECONDS\" -lt \"$deadline\" ]; do",
-    "  health=$(docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}no-healthcheck{{end}}' gitlab 2>/dev/null || echo missing)",
-    "  state=$(docker inspect --format '{{.State.Status}}' gitlab 2>/dev/null || echo missing)",
+    "  health=$(sudo docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}no-healthcheck{{end}}' gitlab 2>/dev/null || echo missing)",
+    "  state=$(sudo docker inspect --format '{{.State.Status}}' gitlab 2>/dev/null || echo missing)",
     "  printf 'state=%s health=%s elapsed=%ss\\n' \"$state\" \"$health\" \"$SECONDS\"",
     "  if [ \"$health\" = healthy ]; then break; fi",
-    "  if [ \"$state\" = exited ] || [ \"$state\" = dead ] || [ \"$state\" = missing ]; then docker logs --tail 120 gitlab || true; exit 1; fi",
+    "  if [ \"$state\" = exited ] || [ \"$state\" = dead ] || [ \"$state\" = missing ]; then sudo docker logs --tail 120 gitlab || true; exit 1; fi",
     "  sleep 15",
     "done",
-    "final_health=$(docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}no-healthcheck{{end}}' gitlab 2>/dev/null || echo missing)",
+    "final_health=$(sudo docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}no-healthcheck{{end}}' gitlab 2>/dev/null || echo missing)",
     "[ \"$final_health\" = healthy ] && echo GITLAB_HEALTH_WAIT=OK || echo GITLAB_HEALTH_WAIT=TIMEOUT",
-    'docker compose -f "$install_dir/docker-compose.yml" --project-directory "$install_dir" -p gitlab ps',
+    'sudo docker compose -f "$install_dir/docker-compose.yml" --project-directory "$install_dir" -p gitlab ps',
     "printf '%s\\n' '--- gitlab http readiness ---'",
     "curl -fsS --max-time 10 http://localhost:8080/users/sign_in >/dev/null && echo GITLAB_HTTP_READY=OK || echo GITLAB_HTTP_READY=NOT_READY",
     "printf '%s\\n' '--- gitlab logs tail ---'",
-    "docker logs --tail 120 gitlab || true"
+    "sudo docker logs --tail 120 gitlab || true"
   ].join("\n");
 }
 

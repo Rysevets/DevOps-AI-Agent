@@ -9,6 +9,7 @@ export function formatRemoteCommandSummary(input: { output: string; error?: stri
   if (kind === "docker_engine_plugins") return dockerEnginePlugins(text, input.host);
   if (kind === "docker_compose_plugin") return dockerComposePlugin(text, input.host);
   if (kind === "docker_install") return dockerInstall(text, input.host, input.exitCode);
+  if (kind === "docker_group_membership") return dockerGroupMembership(text, input.host, input.exitCode);
   if (kind === "gitlab_detection") return gitlabDetection(text, input.host);
   if (kind === "gitlab_preflight") return gitlabPreflight(text, input.host);
   if (kind === "gitlab_deploy_plan") return gitlabDeployPlan(text, input.host);
@@ -225,7 +226,8 @@ function gitlabDeploy(output: string, host?: string, exitCode?: number | null) {
   const containerStarted = /Container\s+gitlab\s+Started|gitlab\s+.*\bUp\b|health:\s*starting|health:\s*healthy/i.test(output);
   const healthy = /health:\s*healthy|health=healthy|GITLAB_HTTP_READY=OK/i.test(output);
   const notReady = /health:\s*starting|health=starting|GITLAB_HTTP_READY=NOT_READY|GITLAB_HEALTH_WAIT=TIMEOUT/i.test(output);
-  const permissionDenied = /cannot create directory.*Permission denied|permission denied/i.test(output);
+  const dockerDenied = dockerSocketDenied(output);
+  const directoryDenied = /cannot create directory.*Permission denied/i.test(output);
   const heading = healthy
     ? "запущен и прошёл readiness-проверку"
     : containerStarted
@@ -241,7 +243,14 @@ function gitlabDeploy(output: string, host?: string, exitCode?: number | null) {
     "- команда запуска привязана к явному `docker-compose.yml`, project directory и project name",
     "- не использовался опасный bare `docker compose up -d` из случайного текущего каталога",
     "",
-    permissionDenied
+    dockerDenied
+      ? [
+          "Что требует внимания:",
+          "- пользователь не имеет доступа к Docker socket `/var/run/docker.sock`",
+          "- Docker-команды нужно выполнять через sudo либо добавить пользователя в группу `docker` с пониманием, что это почти root-доступ",
+          "- после добавления в группу обычно нужен новый login/SSH-сеанс"
+        ].join("\n")
+      : directoryDenied
       ? [
           "Что требует внимания:",
           "- у пользователя не хватило прав на подготовку директории данных",
@@ -502,10 +511,34 @@ function genericRemoteSummary(output: string, host?: string, exitCode?: number |
   ].join("\n");
 }
 
+function dockerGroupMembership(output: string, host?: string, exitCode?: number | null) {
+  const updated = /DOCKER_GROUP_MEMBERSHIP_UPDATED=YES|docker:.*\b[a-z_][a-z0-9_.-]*\b/i.test(output);
+  return [
+    `Настройка доступа к Docker на сервере${host ? ` ${host}` : ""} ${exitCode === 0 ? "выполнена" : "завершилась с ошибкой"}.`,
+    "",
+    updated
+      ? [
+          "Что было сделано:",
+          "- группа `docker` создана или уже существовала",
+          "- пользователь добавлен в группу `docker`",
+          "- текущий вывод сохранен в command history"
+        ].join("\n")
+      : "Что видно по текущему выводу: подтверждение изменения группы не найдено автоматически; проверьте terminal output.",
+    "",
+    output ? `Текущий вывод:\n${output.slice(0, 3000)}` : "Вывод команды пустой.",
+    "",
+    "Важно:",
+    "- доступ к группе `docker` фактически дает root-equivalent права через Docker socket",
+    "- для применения группы к обычным `docker ...` командам обычно нужен новый SSH-login",
+    "- до нового login можно продолжать операции через `sudo docker ...`"
+  ].join("\n");
+}
+
 function inferSummaryKind(command: string) {
   if (/\bdocker\s+--version\b|\bdocker\s+version\b/.test(command)) return "docker_version";
   if (/\bdocker\s+plugin\s+ls\b/.test(command)) return "docker_engine_plugins";
   if (/\bdocker\s+compose\s+version\b|\bdocker-compose\s+version\b/.test(command)) return "docker_compose_plugin";
+  if (/usermod\s+-aG\s+docker|DOCKER_GROUP_MEMBERSHIP_UPDATED/i.test(command)) return "docker_group_membership";
   if (/docker\s+ps\s+-a.*gitlab|gitlab-\(ce\|ee\)|gitlab-runner/.test(command)) return "gitlab_detection";
   if (/existing gitlab containers|docker compose plugin|--- disk ---/.test(command)) return "gitlab_preflight";
   if (/GITLAB_DEPLOY_PLAN_READY|compose file not found|existing gitlab containers/.test(command)) return "gitlab_deploy_plan";
@@ -540,6 +573,8 @@ function describeRemoteOperation(kind: string) {
       return "Проверка Docker Compose";
     case "docker_install":
       return "Установка Docker";
+    case "docker_group_membership":
+      return "Настройка доступа к Docker";
     case "gitlab_detection":
       return "Проверка наличия GitLab";
     case "gitlab_preflight":
@@ -574,7 +609,7 @@ function describeRemoteOperation(kind: string) {
 }
 
 function dockerSocketDenied(output: string) {
-  return /permission denied|Cannot connect to the Docker daemon|Got permission denied while trying to connect to the Docker daemon|dial unix .*docker\.sock/i.test(output);
+  return /\/var\/run\/docker\.sock|docker API at unix:\/\/\/var\/run\/docker\.sock|Cannot connect to the Docker daemon|Got permission denied while trying to connect to the Docker daemon|permission denied while trying to connect to the Docker daemon|dial unix .*docker\.sock/i.test(output);
 }
 
 function nonHeaderLines(value: string, headerRules: RegExp[]) {

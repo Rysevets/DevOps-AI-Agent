@@ -110,6 +110,33 @@ describe("remote docker/gitlab command formatter", () => {
     expect(summary).toContain("создавать каталог через sudo");
   });
 
+  it("explains GitLab deploy Docker socket permission separately from directory permissions", () => {
+    const summary = formatRemoteCommandSummary({
+      command: "docker compose -f /srv/gitlab/docker-compose.yml --project-directory /srv/gitlab -p gitlab up -d",
+      summaryKind: "gitlab_deploy",
+      exitCode: 1,
+      output: "permission denied while trying to connect to the Docker daemon socket at unix:///var/run/docker.sock"
+    });
+    expect(summary).toContain("не имеет доступа к Docker socket");
+    expect(summary).toContain("Docker-команды нужно выполнять через sudo");
+    expect(summary).toContain("группу `docker`");
+    expect(summary).not.toContain("подготовку директории данных");
+  });
+
+  it("summarizes docker group membership changes with a relogin warning", () => {
+    const summary = formatRemoteCommandSummary({
+      command: "sudo groupadd -f docker && sudo usermod -aG docker test && echo DOCKER_GROUP_MEMBERSHIP_UPDATED=YES",
+      summaryKind: "docker_group_membership",
+      exitCode: 0,
+      host: "test@100.79.174.87",
+      output: "uid=1000(test) gid=1000(test) groups=1000(test),999(docker)\nDOCKER_GROUP_MEMBERSHIP_UPDATED=YES"
+    });
+    expect(summary).toContain("Настройка доступа к Docker");
+    expect(summary).toContain("пользователь добавлен");
+    expect(summary).toContain("новый SSH-login");
+    expect(summary).toContain("root-equivalent");
+  });
+
   it("does not fabricate GitLab preflight results when SSH connection failed", () => {
     const summary = formatRemoteCommandSummary({
       command: "docker --version && docker compose version && echo GITLAB_PREFLIGHT_STATUS=OK",

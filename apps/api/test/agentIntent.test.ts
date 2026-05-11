@@ -194,7 +194,9 @@ describe("agent tool intent detection", () => {
     expect(String(intent?.input.command)).toContain("sudo mkdir -p");
     expect(String(intent?.input.command)).toContain("sudo chown -R");
     expect(String(intent?.input.command)).toContain("gitlab/gitlab-ce:");
-    expect(String(intent?.input.command)).toContain("docker compose -f");
+    expect(String(intent?.input.command)).toContain("sudo docker compose -f");
+    expect(String(intent?.input.command)).toContain("sudo docker inspect");
+    expect(String(intent?.input.command)).toContain("sudo docker logs");
     expect(String(intent?.input.command)).toContain("gitlab health wait");
     expect(String(intent?.input.command)).toContain("GITLAB_HEALTH_WAIT");
     expect(String(intent?.input.command)).not.toMatch(/(^|\n|\s)docker compose up -d(\s|$)/);
@@ -225,7 +227,7 @@ describe("agent tool intent detection", () => {
     expect(intent?.action).toBe("run_remote_command");
     expect(intent?.input.host).toBe("test@100.75.157.31");
     expect(String(intent?.input.command)).toContain("gitlab/gitlab-ce:17.11.0-ce.0");
-    expect(String(intent?.input.command)).toContain('docker compose -f "$install_dir/docker-compose.yml"');
+    expect(String(intent?.input.command)).toContain('sudo docker compose -f "$install_dir/docker-compose.yml"');
     expect(String(intent?.input.command)).not.toMatch(/^docker compose up -d$/);
   });
 
@@ -281,6 +283,40 @@ describe("agent tool intent detection", () => {
     expect(String(intent?.input.command)).toContain("docker ps -a");
     expect(String(intent?.input.command)).not.toContain("docker compose up -d");
     expect(intent?.input.summaryKind).toBe("gitlab_preflight");
+  });
+
+  it("adds the contextual SSH user to the docker group instead of retrying GitLab deploy", () => {
+    const core = new AgentCore() as unknown as IntentProbe;
+    const history = [
+      { role: "user", content: "сервер ssh test@100.79.174.87" },
+      {
+        role: "assistant",
+        content: [
+          "Ошибка Docker socket.",
+          "Чтобы исправить это, нужно добавить пользователя `test` в группу `docker`.",
+          "Команда: ssh -o BatchMode=yes -o ConnectTimeout=10 'test@100.79.174.87' 'sudo usermod -aG docker test'"
+        ].join("\n")
+      }
+    ];
+    const intent = core.detectToolIntent("пароль есть, теперь попробуй", history);
+    expect(intent?.tool).toBe("ssh");
+    expect(intent?.action).toBe("run_remote_command");
+    expect(intent?.input.host).toBe("test@100.79.174.87");
+    expect(intent?.input.summaryKind).toBe("docker_group_membership");
+    expect(String(intent?.input.command)).toContain("sudo usermod -aG docker");
+    expect(String(intent?.input.command)).toContain("target_user='test'");
+    expect(String(intent?.input.command)).not.toContain("gitlab/gitlab-ce");
+  });
+
+  it("recognizes an explicit docker user/group request on the remembered server", () => {
+    const core = new AgentCore() as unknown as IntentProbe;
+    const intent = core.detectToolIntent("создай докер юзера", [{ role: "user", content: "ssh test@100.79.174.87" }]);
+    expect(intent?.tool).toBe("ssh");
+    expect(intent?.action).toBe("run_remote_command");
+    expect(intent?.input.host).toBe("test@100.79.174.87");
+    expect(intent?.input.summaryKind).toBe("docker_group_membership");
+    expect(String(intent?.input.command)).toContain("sudo groupadd -f docker");
+    expect(String(intent?.input.command)).toContain("sudo usermod -aG docker");
   });
 
   it("uses a single saved project target automatically for gitlab verify requests", () => {
