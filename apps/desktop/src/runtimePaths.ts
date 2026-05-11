@@ -8,6 +8,7 @@ export type RuntimePaths = {
   configDir: string;
   logsDir: string;
   tempDir: string;
+  composeFile: string;
   apiEntry: string;
   workerEntry: string;
   webEntry: string;
@@ -26,6 +27,7 @@ export function resolveRuntimePaths(): RuntimePaths {
     configDir,
     logsDir,
     tempDir,
+    composeFile: path.join(runtimeRoot, "docker-compose.yml"),
     apiEntry: path.join(runtimeRoot, "apps/api/dist/server.js"),
     workerEntry: path.join(runtimeRoot, "apps/worker/dist/worker/src/worker.js"),
     webEntry: app.isPackaged

@@ -36,6 +36,8 @@ extraResources:
     to: runtime/package.json
   - from: ../../package-lock.json
     to: runtime/package-lock.json
+  - from: ../../docker-compose.yml
+    to: runtime/docker-compose.yml
 win:
   target:
     - nsis

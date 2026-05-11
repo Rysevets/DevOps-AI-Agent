@@ -1,5 +1,5 @@
 export function commandNeedsSudo(command: string) {
-  return /(^|[;&|]\s*)sudo(\s|$)/.test(command);
+  return /(^|[;&|]\s*)sudo(\s|$)/m.test(command);
 }
 
 export function rewriteSudoInvocations(command: string) {

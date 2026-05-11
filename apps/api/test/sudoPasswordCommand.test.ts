@@ -5,6 +5,7 @@ describe("sudo password command wrapper", () => {
   it("detects real sudo commands without matching ordinary words", () => {
     expect(commandNeedsSudo("sudo apt-get update")).toBe(true);
     expect(commandNeedsSudo("set -e; sudo mkdir -p /srv/gitlab")).toBe(true);
+    expect(commandNeedsSudo("set -e\nsudo mkdir -p /srv/gitlab")).toBe(true);
     expect(commandNeedsSudo("echo nosudo")).toBe(false);
   });
 

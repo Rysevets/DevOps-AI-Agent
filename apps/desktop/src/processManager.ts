@@ -1,5 +1,6 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { existsSync } from "node:fs";
+import net from "node:net";
 import path from "node:path";
 import type { DesktopConfig } from "./configManager.js";
 import { saveDesktopConfig } from "./configManager.js";
@@ -42,6 +43,7 @@ export class ProcessManager {
       saveDesktopConfig(this.paths, this.config);
       this.desktopLogger.write(`Starting desktop runtime api=${this.config.apiPort} web=${this.config.webPort}`);
 
+      await this.ensurePowerModeDependencies();
       this.startApi();
       await this.waitForHttp("API", `http://${DESKTOP_HOST}:${this.config.apiPort}/api/health`, this.config.localAuthToken);
       this.startWorker();
@@ -179,6 +181,55 @@ export class ProcessManager {
     }
     throw new Error(`${name} did not become healthy at ${url}`);
   }
+
+  private async ensurePowerModeDependencies() {
+    if (this.config.runtimeMode !== "power") return;
+    const postgresReady = await tcpUrlReady(this.config.databaseUrl);
+    const redisReady = await tcpUrlReady(this.config.redisUrl);
+    if (postgresReady && redisReady) {
+      this.desktopLogger.write("Power Mode dependencies already reachable");
+      return;
+    }
+    this.requireEntry("Docker Compose", this.paths.composeFile);
+    this.desktopLogger.write(`Starting Power Mode dependencies via Docker Compose: ${this.paths.composeFile}`);
+    await this.runDockerCompose(["-f", this.paths.composeFile, "-p", "devops-ai-agent", "up", "-d", "postgres", "redis"], this.paths.appRoot);
+    await this.waitForTcpUrl("Postgres", this.config.databaseUrl, 60000);
+    await this.waitForTcpUrl("Redis", this.config.redisUrl, 30000);
+  }
+
+  private runDockerCompose(args: string[], cwd: string) {
+    return new Promise<void>((resolve, reject) => {
+      const logger = createLogger(this.paths.logsDir, "docker-compose");
+      const child = spawn("docker", ["compose", ...args], {
+        cwd,
+        env: { ...process.env, COMPOSE_DOCKER_CLI_BUILD: "0" },
+        stdio: ["ignore", "pipe", "pipe"],
+        windowsHide: true
+      });
+      pipeLog(child.stdout, logger);
+      pipeLog(child.stderr, logger, "[stderr] ");
+      child.once("error", (error) => {
+        logger.write(`docker compose failed to start: ${error.message}`);
+        logger.close();
+        reject(new Error(`Docker Compose is required for Power Mode: ${error.message}`));
+      });
+      child.once("close", (code) => {
+        logger.write(`docker compose exited code=${code ?? "unknown"}`);
+        logger.close();
+        if (code === 0) resolve();
+        else reject(new Error(`Docker Compose failed with exit code ${code ?? "unknown"}. See docker-compose.log.`));
+      });
+    });
+  }
+
+  private async waitForTcpUrl(name: string, url: string, timeoutMs: number) {
+    const started = Date.now();
+    while (Date.now() - started < timeoutMs) {
+      if (await tcpUrlReady(url)) return;
+      await delay(800);
+    }
+    throw new Error(`${name} did not become reachable for ${url}`);
+  }
 }
 
 function terminateProcess(child: ChildProcess) {
@@ -207,6 +258,29 @@ function terminateProcess(child: ChildProcess) {
 
 function delay(ms: number) {
   return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function tcpUrlReady(url: string) {
+  return new Promise<boolean>((resolve) => {
+    let parsed: URL;
+    try {
+      parsed = new URL(url);
+    } catch {
+      return resolve(false);
+    }
+    const port = Number(parsed.port || (parsed.protocol === "redis:" ? 6379 : 5432));
+    const host = parsed.hostname || DESKTOP_HOST;
+    const socket = net.createConnection({ host, port, timeout: 1500 });
+    socket.once("connect", () => {
+      socket.destroy();
+      resolve(true);
+    });
+    socket.once("timeout", () => {
+      socket.destroy();
+      resolve(false);
+    });
+    socket.once("error", () => resolve(false));
+  });
 }
 
 function findBrowserPath() {
