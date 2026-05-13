@@ -39,7 +39,6 @@ export function OperationTimeline({
           </article>
         ))}
       </div>
-      {timeline.commandPreview ? <pre className="shell timelineCommand">{timeline.commandPreview}</pre> : null}
     </section>
   );
 }

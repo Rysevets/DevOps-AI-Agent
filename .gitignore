@@ -2,6 +2,9 @@ node_modules
 .next
 .next-dev
 dist
+dist-packages
+apps/desktop/dist
+apps/desktop/dist-packages
 coverage
 .env
 .env.local

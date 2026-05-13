@@ -86,6 +86,15 @@ export interface ServerInventoryRecord {
   last_task_state?: Record<string, unknown> | null;
 }
 
+export interface ServerSecretStatus {
+  sshTarget: string;
+  sudoPasswordConfigured: boolean;
+  updatedAt?: string | null;
+  storedSecretPresent?: boolean;
+  unreadable?: boolean;
+  warning?: string | null;
+}
+
 export interface ProjectInventoryRecord {
   id?: string;
   owner_id?: string | null;
@@ -201,7 +210,7 @@ export async function fetchApprovals() {
 }
 
 export async function cleanupApprovals(body: { userId: string; excludeSessionId?: string; olderThanMinutes?: number }) {
-  const response = await fetch(`${getApiUrl()}/api/approvals`, {
+  const response = await fetch(`${getApiUrl()}/api/approvals/cleanup`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body)
@@ -259,6 +268,32 @@ export async function saveServer(body: {
   });
   if (!response.ok) throw new Error(await response.text());
   return response.json() as Promise<ServerInventoryRecord>;
+}
+
+export async function fetchServerSecretStatus(userId: string, sshTarget: string): Promise<ServerSecretStatus> {
+  const params = new URLSearchParams({ userId, sshTarget });
+  const response = await fetch(`${getApiUrl()}/api/server-secrets/status?${params.toString()}`, { cache: "no-store" });
+  return response.ok ? (response.json() as Promise<ServerSecretStatus>) : { sshTarget, sudoPasswordConfigured: false };
+}
+
+export async function saveServerSudoPassword(body: { userId: string; sshTarget: string; password: string }) {
+  const response = await fetch(`${getApiUrl()}/api/server-secrets/sudo-password`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body)
+  });
+  if (!response.ok) throw new Error(await response.text());
+  return response.json() as Promise<ServerSecretStatus & { ok: boolean }>;
+}
+
+export async function deleteServerSudoPassword(body: { userId: string; sshTarget: string }) {
+  const response = await fetch(`${getApiUrl()}/api/server-secrets/sudo-password`, {
+    method: "DELETE",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body)
+  });
+  if (!response.ok) throw new Error(await response.text());
+  return response.json() as Promise<ServerSecretStatus & { ok: boolean }>;
 }
 
 export async function saveProject(body: {

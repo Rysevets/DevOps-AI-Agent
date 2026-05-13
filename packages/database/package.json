@@ -3,6 +3,6 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
-    "migrate": "psql \"$DATABASE_URL\" -f migrations/001_init.sql && psql \"$DATABASE_URL\" -f migrations/002_session_memory.sql && psql \"$DATABASE_URL\" -f migrations/003_server_ssh_memory.sql"
+    "migrate": "psql \"$DATABASE_URL\" -f migrations/001_init.sql && psql \"$DATABASE_URL\" -f migrations/002_session_memory.sql && psql \"$DATABASE_URL\" -f migrations/003_server_ssh_memory.sql && psql \"$DATABASE_URL\" -f migrations/004_server_secrets.sql"
   }
 }

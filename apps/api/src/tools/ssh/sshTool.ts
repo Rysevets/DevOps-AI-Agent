@@ -1,6 +1,8 @@
 import type { ToolCallRequest, ToolCallResult } from "@devops-agent/shared";
 import { CommandTool } from "../commandTool.js";
 import { rememberSshServer } from "../../memory/serverMemory.js";
+import { getSudoPasswordSecret } from "../../memory/serverSecrets.js";
+import { commandNeedsSudo, withSudoPasswordFunction } from "../../runtime/sudoPasswordCommand.js";
 
 const SERVER_AUDIT_COMMANDS = [
   "uname -a",
@@ -28,7 +30,9 @@ export class SshTool extends CommandTool {
     if (!host || !command) return { ok: false, status: "blocked", risk: "READ_ONLY", error: "host and command are required" };
     const hostBlock = this.localRunner.guardSshHost(host);
     if (hostBlock) return hostBlock;
-    const sshCommand = `ssh -o BatchMode=yes -o ConnectTimeout=10 ${quote(host)} ${quote(command)}`;
+    const sudoPassword = commandNeedsSudo(command) ? await getSudoPasswordSecret({ userId: request.userId, sshTarget: host }) : null;
+    const remoteCommand = sudoPassword ? withSudoPasswordFunction(command) : command;
+    const sshCommand = `ssh -o BatchMode=yes -o ConnectTimeout=10 ${quote(host)} ${quote(remoteCommand)}`;
     const result = await this.runCommand(
       {
         ...request,
@@ -42,7 +46,7 @@ export class SshTool extends CommandTool {
         }
       },
       sshCommand,
-      { allowOutsideWorkspacePaths: true, timeoutMs: Number(request.input.timeoutMs ?? 120_000) }
+      { allowOutsideWorkspacePaths: true, timeoutMs: Number(request.input.timeoutMs ?? 120_000), stdin: sudoPassword ? `${sudoPassword}\n` : undefined }
     );
     await rememberSshServer({
       userId: request.userId,

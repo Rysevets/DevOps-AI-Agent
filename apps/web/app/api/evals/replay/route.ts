@@ -1,8 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
+import { backendFetch } from "../../backend";
 
 export async function POST(request: NextRequest) {
   const body = await request.text();
-  const response = await fetch("http://127.0.0.1:4000/api/evals/replay", {
+  const response = await backendFetch("/api/evals/replay", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body

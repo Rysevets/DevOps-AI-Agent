@@ -42,6 +42,24 @@ describe("agent tool intent detection", () => {
     expect(core.detectToolIntent("а что ты можешь?")).toBeNull();
   });
 
+  it("does not turn GitLab failure explanations into a new deploy approval", () => {
+    const core = new AgentCore() as unknown as IntentProbe;
+    const history = [
+      { role: "user", content: "сервер ssh test@100.79.174.87" },
+      {
+        role: "assistant",
+        content: [
+          "GitLab deploy завершился с ошибкой.",
+          "sudo: a terminal is required to read the password",
+          "sudo: a password is required"
+        ].join("\n")
+      }
+    ];
+
+    expect(core.detectToolIntent("почему не установился гитлаб?", history)).toBeNull();
+    expect(core.detectToolIntent("не выполняй команду а обьясни мне почему не установился гитлаб", history)).toBeNull();
+  });
+
   it("routes ssh server audit requests to the ssh skill", () => {
     const core = new AgentCore() as unknown as IntentProbe;
     const intent = core.detectToolIntent("Зайди на сервер ssh test@100.75.157.31 и сделай аудит сервера");
@@ -174,11 +192,18 @@ describe("agent tool intent detection", () => {
     expect(intent?.input.host).toBe("test@100.75.157.31");
     expect(String(intent?.input.command)).toContain("/srv/gitlab");
     expect(String(intent?.input.command)).toContain("sudo mkdir -p");
-    expect(String(intent?.input.command)).toContain("sudo chown -R");
+    expect(String(intent?.input.command)).toContain("sudo chown root:root");
+    expect(String(intent?.input.command)).toContain("sudo mv \"$compose_tmp\"");
+    expect(String(intent?.input.command)).not.toContain("sudo chown -R");
     expect(String(intent?.input.command)).toContain("gitlab/gitlab-ce:");
-    expect(String(intent?.input.command)).toContain("docker compose -f");
+    expect(String(intent?.input.command)).toContain("sudo docker compose -f");
+    expect(String(intent?.input.command)).toContain("docker_or_sudo inspect");
+    expect(String(intent?.input.command)).toContain("docker_or_sudo logs");
+    expect(String(intent?.input.command)).toContain("prometheus_monitoring['enable'] = false");
+    expect(String(intent?.input.command)).toContain("registry['enable'] = false");
     expect(String(intent?.input.command)).toContain("gitlab health wait");
     expect(String(intent?.input.command)).toContain("GITLAB_HEALTH_WAIT");
+    expect(String(intent?.input.command)).toContain("GITLAB_HEALTH_WAIT_TIMEOUT_SECONDS=1800");
     expect(String(intent?.input.command)).not.toMatch(/(^|\n|\s)docker compose up -d(\s|$)/);
     expect(intent?.input.summaryKind).toBe("gitlab_deploy");
     expect(String((intent?.input.__approvalPreview as any)?.reason)).toContain("DEPLOY");
@@ -207,8 +232,145 @@ describe("agent tool intent detection", () => {
     expect(intent?.action).toBe("run_remote_command");
     expect(intent?.input.host).toBe("test@100.75.157.31");
     expect(String(intent?.input.command)).toContain("gitlab/gitlab-ce:17.11.0-ce.0");
-    expect(String(intent?.input.command)).toContain('docker compose -f "$install_dir/docker-compose.yml"');
+    expect(String(intent?.input.command)).toContain('sudo docker compose -f "$install_dir/docker-compose.yml"');
     expect(String(intent?.input.command)).not.toMatch(/^docker compose up -d$/);
+  });
+
+  it("routes GitLab preflight follow-up wording to the curated deploy command", () => {
+    const core = new AgentCore() as unknown as IntentProbe;
+    const history = [
+      { role: "user", content: "установи гитлаб на сервере ssh test@100.79.174.87" },
+      {
+        role: "assistant",
+        content: [
+          "Read-only preflight перед деплоем GitLab на сервере test@100.79.174.87 выполнен.",
+          "GITLAB_PREFLIGHT_STATUS=WARN",
+          "GITLAB_DISK_AVAILABLE_GB=16",
+          "Следующий шаг: можно подготовить отдельный compose-проект GitLab."
+        ].join("\n")
+      }
+    ];
+    const intent = core.detectToolIntent(
+      "preflight предупреждение принимаю, приступай к следующему шагу и задеплой GitLab на сервер test@100.79.174.87",
+      history
+    );
+    expect(intent?.tool).toBe("ssh");
+    expect(intent?.action).toBe("run_remote_command");
+    expect(intent?.input.host).toBe("test@100.79.174.87");
+    expect(intent?.input.summaryKind).toBe("gitlab_deploy");
+    expect(String(intent?.input.command)).toContain("gitlab/gitlab-ce:17.11.0-ce.0");
+    expect(String(intent?.input.command)).toContain('sudo docker compose -f "$install_dir/docker-compose.yml"');
+    expect(String(intent?.input.command)).not.toContain("gitlab/gitlab-ce:latest");
+    expect(String(intent?.input.command)).not.toContain("Then run: cd");
+  });
+
+  it("treats install plus health/readiness wording as GitLab deploy, not verify", () => {
+    const core = new AgentCore() as unknown as IntentProbe;
+    const intent = core.detectToolIntent("установи GitLab на сервер test@100.79.174.87 в /srv/gitlab и дождись health/readiness", [
+      { role: "assistant", content: "Read-only preflight GitLab выполнен.\nGITLAB_PREFLIGHT_STATUS=WARN" }
+    ]);
+    expect(intent?.tool).toBe("ssh");
+    expect(intent?.input.summaryKind).toBe("gitlab_deploy");
+    expect(String(intent?.input.command)).toContain("gitlab/gitlab-ce:17.11.0-ce.0");
+  });
+
+  it("uses GitLab preflight context for short next-step follow-ups", () => {
+    const core = new AgentCore() as unknown as IntentProbe;
+    const intent = core.detectToolIntent("приступай к следующему шагу", [
+      { role: "user", content: "сервер ssh test@100.79.174.87" },
+      { role: "assistant", content: "Read-only preflight GitLab выполнен.\nGITLAB_PREFLIGHT_STATUS=WARN" }
+    ]);
+    expect(intent?.input.summaryKind).toBe("gitlab_deploy");
+    expect(String(intent?.input.command)).toContain("gitlab/gitlab-ce:17.11.0-ce.0");
+  });
+
+  it("keeps GitLab blocked follow-ups in explanation mode until the operator gives explicit override", () => {
+    const core = new AgentCore() as unknown as IntentProbe;
+    const intent = core.detectToolIntent("приступай к следующему шагу", [
+      { role: "user", content: "сервер ssh test@100.79.174.87" },
+      { role: "assistant", content: "Read-only preflight GitLab выполнен.\nGITLAB_PREFLIGHT_STATUS=BLOCK\nGITLAB_DISK_AVAILABLE_GB=7" }
+    ]);
+    expect(intent?.tool).toBe("shell");
+    expect(intent?.action).toBe("run");
+    expect(String(intent?.input.command)).toContain("GitLab preflight currently blocks deployment");
+    expect(String(intent?.input.command)).toContain("explicit override");
+  });
+
+  it("starts remote disk remediation with read-only filesystem analysis", () => {
+    const core = new AgentCore() as unknown as IntentProbe;
+    const intent = core.detectToolIntent("зайди на сервер ssh test@100.79.174.87 и разберись с диском, предложи что удалить или как добавить место");
+    expect(intent?.tool).toBe("ssh");
+    expect(intent?.action).toBe("run_remote_command");
+    expect(intent?.input.host).toBe("test@100.79.174.87");
+    expect(intent?.input.summaryKind).toBe("disk_remediation_analysis");
+    expect(String(intent?.input.command)).toContain("DISK_REMEDIATION_STATUS");
+    expect(String(intent?.input.command)).toContain("ROOT_VG_FREE_GB");
+    expect(String(intent?.input.command)).toContain("CLEANUP_RECLAIM_ESTIMATE_GB");
+  });
+
+  it("continues disk remediation with root expansion when the last analysis recommends it", () => {
+    const core = new AgentCore() as unknown as IntentProbe;
+    const intent = core.detectToolIntent("приступай к следующему шагу", [
+      { role: "user", content: "сервер ssh test@100.79.174.87" },
+      {
+        role: "assistant",
+        content: [
+          "Read-only анализ файловой системы выполнен.",
+          "ROOT_FREE_GB=6",
+          "ROOT_LV_PATH=/dev/mapper/ubuntu--vg-ubuntu--lv",
+          "ROOT_VG_FREE_GB=12",
+          "CLEANUP_RECLAIM_ESTIMATE_GB=3",
+          "DISK_REMEDIATION_STATUS=EXPAND_ROOT"
+        ].join("\n")
+      }
+    ]);
+    expect(intent?.tool).toBe("ssh");
+    expect(intent?.action).toBe("run_remote_command");
+    expect(intent?.input.summaryKind).toBe("disk_expand_root");
+    expect(String(intent?.input.command)).toContain("lvextend -r -l +100%FREE");
+    expect(String(intent?.input.command)).toContain("/dev/mapper/ubuntu--vg-ubuntu--lv");
+  });
+
+  it("continues disk remediation with cleanup when the last analysis recommends cleanup candidates", () => {
+    const core = new AgentCore() as unknown as IntentProbe;
+    const intent = core.detectToolIntent("давай продолжай", [
+      { role: "user", content: "сервер ssh test@100.79.174.87" },
+      {
+        role: "assistant",
+        content: [
+          "Read-only анализ файловой системы выполнен.",
+          "ROOT_FREE_GB=8",
+          "CLEANUP_RECLAIM_ESTIMATE_GB=4",
+          "DISK_REMEDIATION_STATUS=CLEANUP_CANDIDATES"
+        ].join("\n")
+      }
+    ]);
+    expect(intent?.tool).toBe("ssh");
+    expect(intent?.action).toBe("run_remote_command");
+    expect(intent?.input.summaryKind).toBe("disk_cleanup_execute");
+    expect(String(intent?.input.command)).toContain("journalctl --vacuum-time=7d");
+    expect(String(intent?.input.command)).toContain("apt-get clean");
+    expect(String(intent?.input.command)).toContain("find /tmp /var/tmp");
+  });
+
+  it("keeps blocked disk remediation follow-ups in explanation mode", () => {
+    const core = new AgentCore() as unknown as IntentProbe;
+    const intent = core.detectToolIntent("приступай к следующему шагу", [
+      { role: "user", content: "сервер ssh test@100.79.174.87" },
+      {
+        role: "assistant",
+        content: [
+          "Read-only анализ файловой системы выполнен.",
+          "ROOT_FREE_GB=4",
+          "ROOT_VG_FREE_GB=0",
+          "CLEANUP_RECLAIM_ESTIMATE_GB=0",
+          "DISK_REMEDIATION_STATUS=BLOCK"
+        ].join("\n")
+      }
+    ]);
+    expect(intent?.tool).toBe("shell");
+    expect(intent?.action).toBe("run");
+    expect(String(intent?.input.command)).toContain("Disk remediation analysis is blocked");
   });
 
   it("does not answer Docker version from memory; it initiates a remote read-only check", () => {
@@ -263,6 +425,40 @@ describe("agent tool intent detection", () => {
     expect(String(intent?.input.command)).toContain("docker ps -a");
     expect(String(intent?.input.command)).not.toContain("docker compose up -d");
     expect(intent?.input.summaryKind).toBe("gitlab_preflight");
+  });
+
+  it("adds the contextual SSH user to the docker group instead of retrying GitLab deploy", () => {
+    const core = new AgentCore() as unknown as IntentProbe;
+    const history = [
+      { role: "user", content: "сервер ssh test@100.79.174.87" },
+      {
+        role: "assistant",
+        content: [
+          "Ошибка Docker socket.",
+          "Чтобы исправить это, нужно добавить пользователя `test` в группу `docker`.",
+          "Команда: ssh -o BatchMode=yes -o ConnectTimeout=10 'test@100.79.174.87' 'sudo usermod -aG docker test'"
+        ].join("\n")
+      }
+    ];
+    const intent = core.detectToolIntent("пароль есть, теперь попробуй", history);
+    expect(intent?.tool).toBe("ssh");
+    expect(intent?.action).toBe("run_remote_command");
+    expect(intent?.input.host).toBe("test@100.79.174.87");
+    expect(intent?.input.summaryKind).toBe("docker_group_membership");
+    expect(String(intent?.input.command)).toContain("sudo usermod -aG docker");
+    expect(String(intent?.input.command)).toContain("target_user='test'");
+    expect(String(intent?.input.command)).not.toContain("gitlab/gitlab-ce");
+  });
+
+  it("recognizes an explicit docker user/group request on the remembered server", () => {
+    const core = new AgentCore() as unknown as IntentProbe;
+    const intent = core.detectToolIntent("создай докер юзера", [{ role: "user", content: "ssh test@100.79.174.87" }]);
+    expect(intent?.tool).toBe("ssh");
+    expect(intent?.action).toBe("run_remote_command");
+    expect(intent?.input.host).toBe("test@100.79.174.87");
+    expect(intent?.input.summaryKind).toBe("docker_group_membership");
+    expect(String(intent?.input.command)).toContain("sudo groupadd -f docker");
+    expect(String(intent?.input.command)).toContain("sudo usermod -aG docker");
   });
 
   it("uses a single saved project target automatically for gitlab verify requests", () => {
@@ -480,13 +676,31 @@ describe("agent tool intent detection", () => {
     expect(String(intent?.input.command)).not.toContain("gitlab/gitlab-ce:");
   });
 
+  it("keeps short GitLab follow-ups in explanation mode after blocked preflight context", () => {
+    const core = new AgentCore() as unknown as IntentProbe;
+    const history = [
+      { role: "user", content: "сервер ssh test@100.75.157.31" },
+      {
+        role: "assistant",
+        content: "Read-only preflight перед деплоем GitLab выполнен.\nGITLAB_PREFLIGHT_STATUS=BLOCK\nGITLAB_DISK_AVAILABLE_GB=16"
+      }
+    ];
+    const intent = core.detectToolIntent("приступай к следующему шагу", history);
+    expect(intent?.tool).toBe("shell");
+    expect(intent?.action).toBe("run");
+    expect(String(intent?.input.command)).toContain("GitLab preflight currently blocks deployment");
+    expect(String(intent?.input.command)).toContain("explicit override");
+    expect(String(intent?.input.command)).not.toContain("gitlab/gitlab-ce:");
+  });
+
   it("creates a read-only GitLab verify command with health and HTTP readiness checks", () => {
     const core = new AgentCore() as unknown as IntentProbe;
     const intent = core.detectToolIntent("проверь результат установки GitLab на сервере ssh test@100.75.157.31");
     expect(intent?.tool).toBe("ssh");
     expect(intent?.action).toBe("run_remote_command");
     expect(intent?.input.summaryKind).toBe("gitlab_verify");
-    expect(String(intent?.input.command)).toContain("docker inspect");
+    expect(String(intent?.input.command)).toContain("docker_or_sudo inspect");
+    expect(String(intent?.input.command)).toContain("docker_or_sudo logs");
     expect(String(intent?.input.command)).toContain("GITLAB_HTTP_READY");
     expect(String(intent?.input.command)).not.toContain("docker compose up -d");
   });
@@ -498,9 +712,141 @@ describe("agent tool intent detection", () => {
     expect(intent?.action).toBe("run_remote_command");
     expect(intent?.input.host).toBe("test@100.75.157.31");
     expect(intent?.input.summaryKind).toBe("gitlab_removal");
-    expect(String(intent?.input.command)).toContain("docker compose -f");
+    expect(String(intent?.input.command)).toContain("docker_or_sudo compose -f");
+    expect(String(intent?.input.command)).toContain("docker_or_sudo");
+    expect(String(intent?.input.command)).not.toContain("sudo docker ps");
     expect(String(intent?.input.command)).toContain("sudo rm -rf");
     expect(String(intent?.input.command)).toContain("/srv/gitlab");
+  });
+
+  it("routes Jenkins installation through deterministic preflight and deploy follow-up", () => {
+    const core = new AgentCore() as unknown as IntentProbe;
+    const preflight = core.detectToolIntent("установи Jenkins на сервере ssh test@100.79.174.87", []);
+    expect(preflight?.tool).toBe("ssh");
+    expect(preflight?.input.summaryKind).toBe("jenkins_preflight");
+    expect(String(preflight?.input.command)).toContain("JENKINS_PREFLIGHT_STATUS");
+    expect(String(preflight?.input.command)).not.toContain("jenkins/jenkins");
+
+    const deploy = core.detectToolIntent("приступай к следующему шагу", [
+      { role: "user", content: "установи Jenkins на сервере ssh test@100.79.174.87" },
+      { role: "assistant", content: "Read-only preflight перед деплоем Jenkins выполнен.\nJENKINS_PREFLIGHT_STATUS=WARN" }
+    ]);
+    expect(deploy?.tool).toBe("ssh");
+    expect(deploy?.input.summaryKind).toBe("jenkins_deploy");
+    expect(String(deploy?.input.command)).toContain("jenkins/jenkins:lts-jdk17");
+    expect(String(deploy?.input.command)).toContain("JENKINS_HTTP_READY");
+    expect(String(deploy?.input.command)).toContain("docker_or_sudo compose -f");
+  });
+
+  it("keeps explicit Jenkins install directories with hyphens", () => {
+    const core = new AgentCore() as unknown as IntentProbe;
+    const preflight = core.detectToolIntent("установи Jenkins на сервере ssh test@100.79.174.87 в /srv/jenkins-e2e", []);
+    expect(preflight?.input.summaryKind).toBe("jenkins_preflight");
+    expect(String(preflight?.input.command)).toContain("/srv/jenkins-e2e");
+
+    const deploy = core.detectToolIntent("приступай к следующему шагу в /srv/jenkins-e2e", [
+      { role: "user", content: "установи Jenkins на сервере ssh test@100.79.174.87 в /srv/jenkins-e2e" },
+      { role: "assistant", content: "Read-only preflight перед деплоем Jenkins выполнен.\nJENKINS_PREFLIGHT_STATUS=OK" }
+    ]);
+    expect(deploy?.input.summaryKind).toBe("jenkins_deploy");
+    expect(String(deploy?.input.command)).toContain("install_dir='/srv/jenkins-e2e'");
+  });
+
+  it("routes Jenkins verify and removal to explicit remote SSH commands", () => {
+    const core = new AgentCore() as unknown as IntentProbe;
+    const verify = core.detectToolIntent("проверь health Jenkins на сервере ssh test@100.79.174.87");
+    expect(verify?.input.summaryKind).toBe("jenkins_verify");
+    expect(String(verify?.input.command)).toContain("JENKINS_HTTP_READY");
+    expect(String(verify?.input.command)).not.toContain("up -d");
+
+    const removal = core.detectToolIntent("удали Jenkins на сервере ssh test@100.79.174.87");
+    expect(removal?.input.summaryKind).toBe("jenkins_removal");
+    expect(String(removal?.input.command)).toContain("docker_or_sudo compose -f");
+    expect(String(removal?.input.command)).toContain("sudo rm -rf");
+  });
+
+  it("routes Nexus installation through deterministic preflight and deploy follow-up", () => {
+    const core = new AgentCore() as unknown as IntentProbe;
+    const preflight = core.detectToolIntent("установи Nexus на сервере ssh test@100.79.174.87", []);
+    expect(preflight?.tool).toBe("ssh");
+    expect(preflight?.input.summaryKind).toBe("nexus_preflight");
+    expect(String(preflight?.input.command)).toContain("NEXUS_PREFLIGHT_STATUS");
+    expect(String(preflight?.input.command)).not.toContain("sonatype/nexus3:latest");
+
+    const deploy = core.detectToolIntent("приступай к следующему шагу", [
+      { role: "user", content: "установи Nexus на сервере ssh test@100.79.174.87" },
+      { role: "assistant", content: "Read-only preflight перед деплоем Nexus Repository выполнен.\nNEXUS_PREFLIGHT_STATUS=WARN" }
+    ]);
+    expect(deploy?.tool).toBe("ssh");
+    expect(deploy?.input.summaryKind).toBe("nexus_deploy");
+    expect(String(deploy?.input.command)).toContain("sonatype/nexus3:latest");
+    expect(String(deploy?.input.command)).toContain("NEXUS_HTTP_READY");
+    expect(String(deploy?.input.command)).toContain("docker_or_sudo compose -f");
+  });
+
+  it("routes Nexus verify and removal to explicit remote SSH commands", () => {
+    const core = new AgentCore() as unknown as IntentProbe;
+    const verify = core.detectToolIntent("проверь health Nexus на сервере ssh test@100.79.174.87");
+    expect(verify?.input.summaryKind).toBe("nexus_verify");
+    expect(String(verify?.input.command)).toContain("NEXUS_HTTP_READY");
+    expect(String(verify?.input.command)).not.toContain("up -d");
+
+    const removal = core.detectToolIntent("удали Nexus на сервере ssh test@100.79.174.87");
+    expect(removal?.input.summaryKind).toBe("nexus_removal");
+    expect(String(removal?.input.command)).toContain("docker_or_sudo compose -f");
+    expect(String(removal?.input.command)).toContain("sudo rm -rf");
+  });
+
+  it("keeps explicit Nexus install directories across short follow-ups", () => {
+    const core = new AgentCore() as unknown as IntentProbe;
+    const deploy = core.detectToolIntent("приступай к следующему шагу", [
+      { role: "user", content: "установи Nexus на сервере ssh test@100.79.174.87 в /srv/nexus-e2e" },
+      { role: "assistant", content: "Read-only preflight перед деплоем Nexus Repository выполнен.\nNEXUS_PREFLIGHT_STATUS=WARN" }
+    ]);
+    expect(deploy?.input.summaryKind).toBe("nexus_deploy");
+    expect(String(deploy?.input.command)).toContain("install_dir='/srv/nexus-e2e'");
+  });
+
+  it("routes SonarQube installation through deterministic preflight and deploy follow-up", () => {
+    const core = new AgentCore() as unknown as IntentProbe;
+    const preflight = core.detectToolIntent("установи SonarQube на сервере ssh test@100.79.174.87", []);
+    expect(preflight?.tool).toBe("ssh");
+    expect(preflight?.input.summaryKind).toBe("sonarqube_preflight");
+    expect(String(preflight?.input.command)).toContain("SONARQUBE_PREFLIGHT_STATUS");
+    expect(String(preflight?.input.command)).toContain("vm.max_map_count");
+
+    const deploy = core.detectToolIntent("приступай к следующему шагу", [
+      { role: "user", content: "установи SonarQube на сервере ssh test@100.79.174.87" },
+      { role: "assistant", content: "Read-only preflight перед деплоем SonarQube выполнен.\nSONARQUBE_PREFLIGHT_STATUS=WARN" }
+    ]);
+    expect(deploy?.tool).toBe("ssh");
+    expect(deploy?.input.summaryKind).toBe("sonarqube_deploy");
+    expect(String(deploy?.input.command)).toContain("sonarqube:lts-community");
+    expect(String(deploy?.input.command)).toContain("SONARQUBE_HTTP_READY");
+    expect(String(deploy?.input.command)).toContain("vm.max_map_count=262144");
+  });
+
+  it("routes SonarQube verify and removal to explicit remote SSH commands", () => {
+    const core = new AgentCore() as unknown as IntentProbe;
+    const verify = core.detectToolIntent("проверь health SonarQube на сервере ssh test@100.79.174.87");
+    expect(verify?.input.summaryKind).toBe("sonarqube_verify");
+    expect(String(verify?.input.command)).toContain("SONARQUBE_HTTP_READY");
+    expect(String(verify?.input.command)).toContain("api/system/status");
+
+    const removal = core.detectToolIntent("удали SonarQube на сервере ssh test@100.79.174.87");
+    expect(removal?.input.summaryKind).toBe("sonarqube_removal");
+    expect(String(removal?.input.command)).toContain("docker_or_sudo compose -f");
+    expect(String(removal?.input.command)).toContain("sudo rm -rf");
+  });
+
+  it("keeps explicit SonarQube install directories across short follow-ups", () => {
+    const core = new AgentCore() as unknown as IntentProbe;
+    const deploy = core.detectToolIntent("приступай к следующему шагу", [
+      { role: "user", content: "установи SonarQube на сервере ssh test@100.79.174.87 в /srv/sonarqube-e2e" },
+      { role: "assistant", content: "Read-only preflight перед деплоем SonarQube выполнен.\nSONARQUBE_PREFLIGHT_STATUS=WARN" }
+    ]);
+    expect(deploy?.input.summaryKind).toBe("sonarqube_deploy");
+    expect(String(deploy?.input.command)).toContain("install_dir='/srv/sonarqube-e2e'");
   });
 
   it("lets the model supervisor correct a bad local deploy intent when server context exists", async () => {

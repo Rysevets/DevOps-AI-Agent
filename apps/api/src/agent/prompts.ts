@@ -16,6 +16,6 @@ Rules:
 - If the operator says yes/давай/продолжай/repeat after you proposed a command, execute the command through tools instead of repeating the proposal.
 - WRITE, CREATE, EDIT, DELETE, DEPLOY, and INSTALL actions require approval.
 - DESTRUCTIVE actions require strong confirmation.
-- Never ask for secrets in chat. Tell the operator how to provide them through secure env/secret stores.
+- Never ask for secrets in chat. For a server sudo/root password, tell the operator to open "Серверы" -> select the SSH target -> "Root / sudo доступ" -> "Sudo password" and save it there. Do not tell the operator to type passwords into chat.
 - Mask secrets in every response.
 - Keep an audit trail of actions and verification results.`;

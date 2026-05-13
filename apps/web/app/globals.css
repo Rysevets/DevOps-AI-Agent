@@ -1,20 +1,30 @@
 :root {
   color-scheme: dark;
-  --bg-main: #0f1115;
-  --bg-panel: #151820;
-  --bg-panel-soft: #1a1f29;
-  --bg-elevated: #202633;
-  --border-subtle: #2a303b;
-  --border-strong: #3b4454;
-  --text-main: #e7eaf0;
-  --text-muted: #9aa4b2;
-  --text-faint: #687383;
-  --accent: #6aa9ff;
-  --danger: #ff6b7a;
-  --warning: #e7b95f;
-  --success: #66c28f;
-  --code-bg: #090b0f;
-  --code-border: #242a35;
+  --bg-main: #181818;
+  --bg-editor: #1e1e1e;
+  --bg-sidebar: #181818;
+  --bg-panel: #1f1f1f;
+  --bg-panel-soft: #202020;
+  --bg-elevated: #252526;
+  --bg-input: #202020;
+  --bg-hover: #2a2d2e;
+  --bg-active: #37373d;
+  --border-subtle: #2b2b2b;
+  --border-strong: #3c3c3c;
+  --text-main: #cccccc;
+  --text-muted: #8b949e;
+  --text-faint: #6a6a6a;
+  --text-inverse: #ffffff;
+  --accent: #007acc;
+  --danger: #f85149;
+  --warning: #cca700;
+  --success: #89d185;
+  --code-bg: #111111;
+  --code-border: #333333;
+  --radius-sm: 3px;
+  --radius-md: 5px;
+  --font-ui: -apple-system, BlinkMacSystemFont, "Segoe WPC", "Segoe UI", system-ui, Ubuntu, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
   --bg: var(--bg-main);
   --panel: var(--bg-panel);
   --panel-2: var(--bg-panel-soft);
@@ -36,8 +46,9 @@ body {
   overflow: hidden;
   background: var(--bg-main);
   color: var(--text-main);
-  font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font-family: var(--font-ui);
   font-size: 13px;
+  line-height: 1.45;
 }
 
 body > * {
@@ -615,6 +626,20 @@ dd {
 .approvalCard h3 {
   margin: 2px 0 0;
   font-size: 14px;
+}
+
+.secretBox {
+  display: grid;
+  gap: 9px;
+  padding: 10px;
+  border: 1px solid rgba(244, 184, 96, 0.35);
+  border-radius: 7px;
+  background: rgba(244, 184, 96, 0.06);
+}
+
+.secretBox label {
+  display: grid;
+  gap: 5px;
 }
 
 .codeBlock,
@@ -1993,4 +2018,886 @@ label {
   .detailColumns {
     grid-template-columns: 1fr;
   }
+}
+
+/* VS Code / Codex-like operator surface overrides */
+button,
+input,
+textarea,
+select {
+  font-family: var(--font-ui);
+  font-size: 12px;
+}
+
+button {
+  min-height: 26px;
+  border-color: var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-main);
+  padding: 0 8px;
+  gap: 6px;
+}
+
+button:hover {
+  border-color: var(--border-strong);
+  background: var(--bg-hover);
+}
+
+textarea,
+input,
+select {
+  border-color: var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--bg-input);
+  color: var(--text-main);
+  padding: 6px 8px;
+}
+
+textarea:focus,
+input:focus,
+select:focus,
+button:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: -1px;
+}
+
+code,
+pre,
+.shell,
+.terminal,
+.logOutputBlock,
+.codeBlock,
+.commandPreview,
+.approvalCommandPreview,
+.approvalPayloadPreview,
+.command-block,
+.log-output {
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+
+.operatorShell {
+  background: var(--bg-main);
+}
+
+.operatorTopBar {
+  flex-basis: 40px;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  gap: 10px;
+  padding: 0 10px;
+  background: var(--bg-main);
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.topTitle {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-inverse);
+}
+
+.topContext {
+  gap: 12px;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.modeSelect {
+  font-size: 11px;
+}
+
+.modeSelect select {
+  height: 24px;
+  width: 104px;
+  padding: 0 6px;
+}
+
+.topStatus,
+.topActions,
+.chipRow,
+.filterRow,
+.approvalActions,
+.approvalActionsBar,
+.runbookActions {
+  gap: 6px;
+}
+
+.statusDot {
+  gap: 4px;
+  font-size: 11px;
+}
+
+.statusDot i {
+  width: 6px;
+  height: 6px;
+}
+
+.compactButton,
+.dangerButton,
+.chipButton,
+.linkButton,
+.primaryButton {
+  min-height: 26px;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  font-size: 12px;
+  padding: 0 8px;
+}
+
+.dangerButton {
+  color: var(--danger);
+  border-color: var(--border-strong);
+  background: transparent;
+}
+
+.dangerButton:hover {
+  border-color: rgba(248, 81, 73, 0.55);
+  background: rgba(248, 81, 73, 0.08);
+}
+
+.workspaceLayout {
+  grid-template-columns: 232px minmax(0, 1fr) minmax(360px, 416px);
+  background: var(--bg-main);
+}
+
+.leftSidebar {
+  padding: 8px;
+  background: var(--bg-sidebar);
+  border-right: 1px solid var(--border-subtle);
+}
+
+.operatorNav {
+  gap: 1px;
+  margin-bottom: 10px;
+}
+
+.operatorNav a {
+  min-height: 28px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  padding: 0 8px;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.operatorNav a:hover {
+  background: var(--bg-hover);
+  color: var(--text-main);
+}
+
+.operatorNav a.active {
+  background: var(--bg-active);
+  color: var(--text-inverse);
+}
+
+.sidebarSection,
+.taskSummary,
+.approvalCard,
+.commandCard,
+.memoryContext,
+.memoryItem,
+.logItem,
+.runbookItem,
+.panel,
+.sessionRow,
+.approvalQueueRow,
+.logCommandRow,
+.commandRow,
+.approvalCompact,
+.sessionMessage,
+.actionCard,
+.targetCard,
+.sessionRowShell,
+.policyRow,
+.inlineApproval {
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  background: transparent;
+  box-shadow: none;
+}
+
+.sidebarSection {
+  gap: 7px;
+  margin-bottom: 8px;
+  padding: 8px;
+}
+
+.sectionTitle,
+.panelTitle,
+.sessionMessage strong,
+.commandPreviewHeader,
+.codeHeader {
+  color: var(--text-faint);
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0;
+}
+
+.contextList,
+.detailList,
+.commandMeta {
+  gap: 5px;
+}
+
+.contextList div,
+.detailList div,
+.commandMeta div {
+  grid-template-columns: 72px minmax(0, 1fr);
+  gap: 8px;
+}
+
+dt,
+.muted,
+.topContext,
+.panelTitle {
+  color: var(--text-muted);
+}
+
+.centerWorkspace {
+  background: var(--bg-editor);
+}
+
+.taskSummary {
+  gap: 7px;
+  margin: 0;
+  padding: 10px 12px;
+  border-width: 0 0 1px;
+  border-radius: 0;
+  background: var(--bg-editor);
+}
+
+.summaryMain {
+  gap: 10px;
+}
+
+.summaryMain h2 {
+  margin: 1px 0 3px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-inverse);
+}
+
+.summaryMain p,
+.summaryGrid,
+.logItem p,
+.memoryItem p,
+.runbookItem p,
+.actionCard p,
+.sessionRow p,
+.sessionRowButton p,
+.approvalQueueRow p,
+.logCommandRow p {
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.summaryGrid {
+  gap: 10px;
+}
+
+.summaryBadges {
+  gap: 4px;
+}
+
+.summaryBadges strong {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-main);
+}
+
+.metaBadge,
+.riskBadge,
+.sessionBadge,
+.runbookStatus,
+.status,
+.timelineOutcome {
+  min-height: 20px;
+  border-radius: var(--radius-sm);
+  border-color: var(--border-strong);
+  background: transparent;
+  padding: 0 6px;
+  font-size: 11px;
+  color: var(--text-muted);
+  text-transform: none;
+}
+
+.metaBadge.ok,
+.riskBadge.default,
+.sessionBadge.ok,
+.status.ok,
+.runbookStatus.ready,
+.timelineOutcome.done {
+  color: var(--success);
+  border-color: rgba(137, 209, 133, 0.45);
+}
+
+.metaBadge.warn,
+.riskBadge.warning,
+.sessionBadge.warn,
+.status.warning,
+.timelineOutcome.current {
+  color: var(--warning);
+  border-color: rgba(204, 167, 0, 0.5);
+}
+
+.metaBadge.error,
+.riskBadge.danger,
+.sessionBadge.danger,
+.timelineOutcome.error,
+.runbookStatus.failed,
+.runbookStatus.timed_out {
+  color: var(--danger);
+  border-color: rgba(248, 81, 73, 0.5);
+}
+
+.operationStrip {
+  display: flex;
+  gap: 0;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--border-subtle);
+  background: var(--bg-editor);
+  overflow-x: auto;
+}
+
+.opStep {
+  flex: 0 0 auto;
+  min-height: 28px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  padding: 4px 8px;
+  gap: 6px;
+  color: var(--text-muted);
+}
+
+.opStep:hover {
+  background: var(--bg-hover);
+}
+
+.opStep strong {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-main);
+}
+
+.opStep small {
+  display: none;
+}
+
+.timelineDot {
+  width: 7px;
+  height: 7px;
+  margin-top: 6px;
+  background: var(--text-faint);
+}
+
+.opStep.success .timelineDot,
+.timelineDot.ok,
+.timelineStep.done .timelineDot {
+  background: var(--success);
+}
+
+.opStep.running .timelineDot,
+.opStep.warning .timelineDot,
+.timelineDot.warn,
+.timelineStep.current .timelineDot {
+  background: var(--warning);
+}
+
+.opStep.error .timelineDot,
+.timelineDot.error,
+.timelineStep.error .timelineDot {
+  background: var(--danger);
+}
+
+.chatScroll {
+  padding: 0 18px 14px;
+  background: var(--bg-editor);
+}
+
+.chatMessage,
+.emptyChat,
+.message {
+  grid-template-columns: 92px minmax(0, 1fr);
+  gap: 16px;
+  padding: 14px 0;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.agentLine {
+  align-items: flex-start;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+
+.roleName,
+.role {
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 500;
+  text-transform: lowercase;
+}
+
+.activityBadge {
+  gap: 4px;
+  color: var(--text-muted);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.activityBadge svg {
+  width: 11px;
+  height: 11px;
+}
+
+.activityBadge.done {
+  color: var(--success);
+}
+
+.activityBadge.waiting_approval,
+.activityBadge.needs_attention {
+  color: var(--warning);
+}
+
+.activityBadge.failed {
+  color: var(--danger);
+}
+
+.messageBody,
+.content {
+  color: var(--text-main);
+  line-height: 1.5;
+}
+
+.chatMessage.user .messageBody {
+  color: var(--text-main);
+}
+
+.chatMessage .chipRow {
+  margin-top: 8px;
+}
+
+.chipButton {
+  color: var(--text-muted);
+  border-color: var(--border-strong);
+}
+
+.chipButton:hover {
+  color: var(--text-main);
+}
+
+.jumpLatest {
+  background: var(--bg-active);
+  border-color: var(--border-strong);
+  box-shadow: none;
+}
+
+.chatInput,
+.composer {
+  grid-template-columns: minmax(0, 1fr) 36px;
+  gap: 8px;
+  padding: 8px 12px;
+  border-top: 1px solid var(--border-subtle);
+  background: var(--bg-editor);
+}
+
+.chatInput textarea {
+  min-height: 58px;
+  max-height: 110px;
+  resize: none;
+}
+
+.chatInput button,
+.composer button {
+  width: 36px;
+  min-height: 36px;
+  padding: 0;
+}
+
+.rightInspector {
+  background: var(--bg-panel);
+  border-left: 1px solid var(--border-subtle);
+}
+
+.inspectorHeader {
+  min-height: 42px;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.inspectorTabs {
+  display: flex;
+  gap: 0;
+  padding: 0;
+  border-bottom: 1px solid var(--border-subtle);
+  overflow-x: auto;
+}
+
+.inspectorTabs button {
+  min-height: 30px;
+  border: 0;
+  border-right: 1px solid var(--border-subtle);
+  border-radius: 0;
+  padding: 0 12px;
+  background: transparent;
+  color: var(--text-muted);
+}
+
+.inspectorTabs button.active {
+  background: var(--bg-active);
+  color: var(--text-inverse);
+  border-color: var(--border-subtle);
+  box-shadow: inset 0 -1px 0 var(--accent);
+}
+
+.inspectorScroll {
+  padding: 10px;
+}
+
+.inspectorStack {
+  gap: 8px;
+}
+
+.inspectorEmpty {
+  gap: 8px;
+  padding: 8px 0;
+  color: var(--text-muted);
+}
+
+.approvalCard,
+.commandCard,
+.memoryContext,
+.memoryItem,
+.logItem,
+.runbookItem {
+  padding: 9px;
+}
+
+.approvalCard.danger,
+.logSignalCallout {
+  border-color: rgba(248, 81, 73, 0.5);
+  background: rgba(248, 81, 73, 0.045);
+}
+
+.approvalCard h3 {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.secretBox,
+.environmentPicker {
+  gap: 7px;
+  padding: 8px;
+  border-radius: var(--radius-sm);
+  border-color: rgba(204, 167, 0, 0.45);
+  background: rgba(204, 167, 0, 0.055);
+}
+
+.codeBlock,
+.commandCard details,
+.commandPreview pre,
+.approvalCommandPreview,
+.approvalPayloadPreview,
+.sessionStateBlock,
+.logOutputBlock,
+.terminal pre,
+.diff pre,
+.approval pre,
+.runbookItem pre {
+  border: 1px solid var(--code-border);
+  border-radius: var(--radius-sm);
+  background: var(--code-bg);
+  overflow: hidden;
+}
+
+.codeBlock.error {
+  border-color: rgba(248, 81, 73, 0.55);
+}
+
+.codeHeader {
+  min-height: 26px;
+  padding: 0 8px;
+  border-bottom: 1px solid var(--code-border);
+}
+
+pre,
+.codeBlock pre,
+.commandCard details pre,
+.commandPreview pre,
+.approvalCommandPreview,
+.approvalPayloadPreview,
+.logOutputBlock,
+.memoryItem pre,
+.sessionMessage pre,
+.commandRow pre {
+  margin: 0;
+  padding: 8px 9px;
+  color: #d4d4d4;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  overflow: auto;
+}
+
+.commandCard {
+  gap: 8px;
+}
+
+.commandCard summary {
+  padding: 7px 9px;
+  color: var(--text-muted);
+}
+
+.filterRow button {
+  min-height: 24px;
+  background: transparent;
+}
+
+.filterRow button.active {
+  background: var(--bg-active);
+  color: var(--text-inverse);
+}
+
+.logItem {
+  grid-template-columns: 10px minmax(0, 1fr);
+  gap: 7px;
+}
+
+.paletteOverlay {
+  background: rgba(0, 0, 0, 0.42);
+}
+
+.commandPalette {
+  border-radius: var(--radius-md);
+  background: var(--bg-panel);
+  box-shadow: 0 18px 60px rgba(0, 0, 0, 0.45);
+}
+
+.commandPalette header {
+  padding: 8px 10px;
+}
+
+kbd {
+  border-radius: var(--radius-sm);
+  font-family: var(--font-mono);
+}
+
+.appShell {
+  height: 100vh;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--bg-main);
+}
+
+.navRail {
+  padding: 10px;
+  background: var(--bg-sidebar);
+  border-right: 1px solid var(--border-subtle);
+}
+
+.navRail nav {
+  gap: 1px;
+  margin-top: 12px;
+}
+
+.navRail a {
+  min-height: 28px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  padding: 0 8px;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.navRail a:hover {
+  background: var(--bg-hover);
+  color: var(--text-main);
+}
+
+.pagePane {
+  padding: 14px;
+  background: var(--bg-editor);
+}
+
+.pageHeader h2,
+h1 {
+  margin: 0 0 12px;
+  font-size: 17px;
+  font-weight: 600;
+  color: var(--text-inverse);
+}
+
+.panel {
+  gap: 8px;
+  padding: 10px;
+}
+
+.metricValue {
+  font-size: 20px;
+  font-weight: 600;
+}
+
+.operatorPageStack,
+.approvalsConsole,
+.logsConsole,
+.sessionsConsole,
+.serversConsole,
+.settingsSections,
+.approvalDetailStack,
+.logDetailStack,
+.sessionDetailStack {
+  gap: 10px;
+}
+
+.approvalsMetrics,
+.sessionsMetrics,
+.statsGrid {
+  gap: 8px;
+}
+
+.sessionsGrid,
+.approvalsGrid,
+.logsGrid,
+.consoleLayout {
+  gap: 10px;
+}
+
+.sessionBulkPanel {
+  padding: 8px;
+  border-radius: var(--radius-sm);
+  background: transparent;
+}
+
+.sessionRowShell,
+.sessionRow,
+.approvalQueueRow,
+.logCommandRow,
+.listItem,
+.actionCard,
+.targetCard {
+  border-radius: var(--radius-sm);
+  background: transparent;
+}
+
+.sessionRowShell.active,
+.sessionRow.active,
+.listItem.active,
+.logCommandRow.active {
+  border-color: var(--accent);
+  background: rgba(0, 122, 204, 0.12);
+}
+
+.approvalQueueRow.active {
+  border-color: rgba(204, 167, 0, 0.55);
+  background: rgba(204, 167, 0, 0.08);
+}
+
+.sessionRow,
+.approvalQueueRow,
+.logCommandRow,
+.listItem,
+.commandRow,
+.approvalCompact,
+.memoryItem,
+.sessionMessage,
+.actionCard,
+.targetCard {
+  padding: 9px;
+}
+
+.linkButton,
+.primaryButton {
+  min-height: 28px;
+  background: transparent;
+  text-decoration: none;
+}
+
+.linkButton:hover,
+.actionCard:hover {
+  border-color: var(--border-strong);
+  background: var(--bg-hover);
+}
+
+.overviewGrid,
+.policyTableHeader,
+.policyGridRow {
+  gap: 8px;
+}
+
+@media (max-width: 1180px) {
+  .workspaceLayout {
+    grid-template-columns: 60px minmax(0, 1fr) minmax(320px, 380px);
+  }
+
+  .operationStrip {
+    display: flex;
+  }
+}
+
+@media (max-width: 860px) {
+  .workspaceLayout {
+    grid-template-columns: 52px minmax(0, 1fr);
+  }
+
+  .chatMessage,
+  .emptyChat,
+  .message {
+    grid-template-columns: 1fr;
+    gap: 6px;
+  }
+}
+
+.operationTimeline {
+  gap: 8px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border-subtle);
+  background: var(--bg-editor);
+}
+
+.operationTimelineHeader {
+  align-items: center;
+}
+
+.operationTimelineHeader strong {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.operationTimelineHeader p,
+.timelineStep p {
+  margin: 2px 0 0;
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
+.timelineSteps {
+  display: flex;
+  gap: 0;
+  overflow-x: auto;
+}
+
+.timelineStep {
+  flex: 0 0 auto;
+  min-width: 112px;
+  grid-template-columns: 10px minmax(0, 1fr);
+  gap: 6px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  padding: 4px 8px;
+}
+
+.timelineStep:hover {
+  background: var(--bg-hover);
+}
+
+.timelineLabel {
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.timelineCommand {
+  display: none;
 }

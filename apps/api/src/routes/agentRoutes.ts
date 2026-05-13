@@ -16,6 +16,7 @@ import { executeApprovedCommandJob, executionTimeoutMs, shouldRunAsync } from ".
 import { buildServerInventory } from "./serverInventory.js";
 import { buildProjectInventory } from "./projectInventory.js";
 import { buildPlaybookCheckpoint } from "../runtime/playbookRuntime.js";
+import { deleteSudoPasswordSecret, getServerSecretStatus, saveSudoPasswordSecret, serverSecretStoreConfigured } from "../memory/serverSecrets.js";
 import { runEvalScenarios, runNamedEvalScenario } from "../evals/scenarioRunner.js";
 import { AuditLogger } from "../audit/auditLogger.js";
 
@@ -298,6 +299,34 @@ export async function agentRoutes(app: FastifyInstance) {
       [body.projectId ?? null, body.userId, body.name, body.host, body.port, body.username ?? null, body.authType ?? null, body.tags, sshTarget, sshCommand]
     );
     return inserted.rows[0];
+  });
+
+  app.get("/server-secrets/status", async (request) => {
+    const queryParams = z.object({
+      userId: z.string().uuid().default("00000000-0000-0000-0000-000000000001"),
+      sshTarget: z.string().min(1)
+    }).parse(request.query);
+    return getServerSecretStatus(queryParams);
+  });
+
+  app.put("/server-secrets/sudo-password", async (request, reply) => {
+    const body = z.object({
+      userId: z.string().uuid().default("00000000-0000-0000-0000-000000000001"),
+      sshTarget: z.string().min(1),
+      password: z.string().min(1)
+    }).parse(request.body);
+    if (!serverSecretStoreConfigured()) {
+      return reply.code(503).send({ ok: false, sshTarget: body.sshTarget, sudoPasswordConfigured: false, error: "Secret store is not configured. Set SERVER_SECRET_KEY, AUDIT_SECRET_SALT, or LOCAL_AUTH_TOKEN." });
+    }
+    return saveSudoPasswordSecret(body);
+  });
+
+  app.delete("/server-secrets/sudo-password", async (request) => {
+    const body = z.object({
+      userId: z.string().uuid().default("00000000-0000-0000-0000-000000000001"),
+      sshTarget: z.string().min(1)
+    }).parse(request.body);
+    return deleteSudoPasswordSecret(body);
   });
 
   app.get("/projects", async (request) => {

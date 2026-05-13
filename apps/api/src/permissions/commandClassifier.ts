@@ -32,10 +32,19 @@ const secretAccess = [/\b(cat|less|more|tail|head|grep|rg|awk|sed|printenv|env)\
 const networkScan = [/\b(nmap|masscan|zmap|nc\s+-z|netcat\s+-z)\b/i];
 const install = [/\b(?:sudo\s+)?(apt|apt-get|yum|dnf|apk|brew)\s+install\b/, /\b(?:sudo\s+)?(npm|pnpm|yarn)\s+(i|install|add)\b/, /\b(?:sudo\s+)?pip\s+install\b/];
 const deploy = [/\b(?:sudo\s+)?(kubectl\s+apply|helm\s+(install|upgrade)|docker\s+compose\b[\s\S]*\b(up|down)\b|docker-compose\b[\s\S]*\b(up|down)\b|terraform\s+apply|ansible-playbook)\b/];
-const write = [/\b(?:sudo\s+)?(systemctl\s+(start|stop|restart|reload|enable|disable)|service\s+\w+\s+(start|stop|restart|reload))\b/, />\s*\S+/, /\b(?:sudo\s+)?tee\s+/, /\b(?:sudo\s+)?chmod\b/, /\b(?:sudo\s+)?chown\b/];
+const write = [
+  /\b(?:sudo\s+)?(systemctl\s+(start|stop|restart|reload|enable|disable)|service\s+\w+\s+(start|stop|restart|reload))\b/,
+  />\s*\S+/,
+  /\b(?:sudo\s+)?tee\s+/,
+  /\b(?:sudo\s+)?chmod\b/,
+  /\b(?:sudo\s+)?chown\b/,
+  /\b(?:sudo\s+)?(lvextend|lvresize|resize2fs|xfs_growfs|pvresize|vgextend)\b/,
+  /\b(?:sudo\s+)?journalctl\s+--vacuum-(?:time|size|files)\b/,
+  /\b(?:sudo\s+)?apt(?:-get)?\s+(clean|autoclean)\b/
+];
 const create = [/\b(?:sudo\s+)?(mkdir|touch|docker\s+build|git\s+checkout\s+-b)\b/];
 const edit = [/\b(?:sudo\s+)?(sed\s+-i|perl\s+-pi|vim|nano|code)\b/, /\b(?:sudo\s+)?git\s+(commit|merge|rebase|push)\b/];
-const del = [/\b(?:sudo\s+)?(rm|rmdir|unlink|docker\s+rm|docker\s+rmi|kubectl\s+delete)\b/];
+const del = [/\b(?:sudo\s+)?(rm|rmdir|unlink|docker\s+rm|docker\s+rmi|kubectl\s+delete)\b/, /\bfind\b[\s\S]*\s-delete\b/];
 
 export function classifyCommand(command: string): Classification {
   const normalized = command.trim();
@@ -116,10 +125,10 @@ function readOnly(reason: string): Classification {
 function buildDeletePhrase(command: string) {
   const normalized = command.replace(/\\(?=\/)/g, "").replace(/\\$/gm, "");
   if (/\/srv\/gitlab\b/.test(normalized) && /\brm\s+[^;\n]*-[^;\n]*r[^;\n]*f|\brm\s+[^;\n]*-[^;\n]*f[^;\n]*r/.test(normalized)) return "DELETE /srv/gitlab";
-  const installDir = command.match(/\binstall_dir=(['"])(.+?)\1/)?.[2]?.trim();
-  if (installDir && /\brm\s+[^;\n]*["']?\$install_dir["']?/.test(command)) return `DELETE ${installDir}`;
-  const explicitGitLabDir = command.match(/\brm\s+[-\w\s]*--?\s+(\/(?:srv|opt|var|home)\/[^\s'"`;&|]*gitlab[^\s'"`;&|]*)/)?.[1]?.trim();
-  if (explicitGitLabDir) return `DELETE ${explicitGitLabDir}`;
+  const installDir = normalized.match(/\binstall_dir=(['"]?)(\/(?:srv|opt|var|home)\/[^'"`\s;|]+)\1/)?.[2]?.trim();
+  if (installDir && /\brm\s+[^;\n]*["']?\$install_dir["']?/.test(normalized)) return `DELETE ${installDir}`;
+  const explicitServiceDir = normalized.match(/\brm\s+[-\w\s]*--?\s+(\/(?:srv|opt|var|home)\/[^\s'"`;&|]*(?:gitlab|jenkins|nexus|sonarqube|sonar)[^\s'"`;&|]*)/i)?.[1]?.trim();
+  if (explicitServiceDir) return `DELETE ${explicitServiceDir}`;
   const rmTarget = command.match(/\brm\s+[-\w\s]*\s+(.+)$/)?.[1]?.trim();
   return rmTarget ? `DELETE ${rmTarget}` : `CONFIRM ${command}`;
 }
