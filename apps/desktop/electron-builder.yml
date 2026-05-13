@@ -52,10 +52,15 @@ linux:
   desktop:
     StartupWMClass: "@devops-agent/desktop"
   target:
-    - AppImage
-    - deb
-  artifactName: DevOps-Agent.${ext}
+    - target: AppImage
+      arch:
+        - x64
+    - target: deb
+      arch:
+        - x64
+  artifactName: DevOps-Agent-${version}-linux-${arch}.${ext}
 deb:
+  packageName: devops-agent
   afterInstall: build/after-install.sh
 nsis:
   oneClick: false

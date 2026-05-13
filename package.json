@@ -22,6 +22,7 @@
     "desktop:build": "npm run build:all",
     "desktop:pack": "npm run build:all && npm run pack -w @devops-agent/desktop",
     "desktop:dist": "npm run build:all && npm run dist -w @devops-agent/desktop",
+    "desktop:dist:linux:x64": "npm run build:all && npm run dist -w @devops-agent/desktop -- --linux AppImage deb --x64",
     "build": "npm run build --workspaces --if-present",
     "test": "npm run test --workspaces --if-present",
     "evals:api": "npm run evals -w @devops-agent/api",

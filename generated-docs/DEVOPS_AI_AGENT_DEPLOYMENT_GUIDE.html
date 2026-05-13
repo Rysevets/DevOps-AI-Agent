@@ -276,8 +276,9 @@ npm --version</pre>
   <pre>sudo mkdir -p /opt/devops-ai-agent
 sudo chown "$USER":"$USER" /opt/devops-ai-agent
 cd /opt/devops-ai-agent
-git clone https://github.com/Rysevets/DevOps-AI-Agent.git .
+git clone --branch devops-agent-release-docs-2026-05-13 --single-branch https://github.com/Rysevets/DevOps-AI-Agent.git .
 npm install</pre>
+  <p>Важно: обычный <code>git clone</code> без <code>--branch</code> скачивает default branch <code>main</code>. Пока рабочая версия находится в отдельной ветке, используйте команду выше.</p>
 
   <p>Проверить структуру:</p>
   <pre>npm run build:shared
@@ -365,11 +366,13 @@ npm run dev:web</pre>
 
   <p>Сборка установочных пакетов:</p>
   <pre>npm run desktop:dist</pre>
+  <p>Для Linux x86_64/amd64 рекомендуется явная команда:</p>
+  <pre>npm run desktop:dist:linux:x64</pre>
 
   <p>Ожидаемые артефакты:</p>
   <table>
     <tr><th>OS</th><th>Формат</th><th>Где искать</th></tr>
-    <tr><td>Linux</td><td>AppImage, deb</td><td><code>apps/desktop/dist-packages</code></td></tr>
+    <tr><td>Linux x86_64/amd64</td><td>AppImage, deb</td><td><code>apps/desktop/dist-packages/DevOps-Agent-0.1.0-linux-x64.AppImage</code>, <code>DevOps-Agent-0.1.0-linux-amd64.deb</code> или <code>linux-x64.deb</code></td></tr>
     <tr><td>macOS</td><td>dmg</td><td><code>apps/desktop/dist-packages</code></td></tr>
     <tr><td>Windows</td><td>NSIS installer</td><td><code>apps/desktop/dist-packages</code></td></tr>
   </table>
