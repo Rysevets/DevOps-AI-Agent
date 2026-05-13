@@ -1,0 +1,604 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <title>DevOps AI Agent: Руководство По Развертыванию И Эксплуатации</title>
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      color: #111827;
+      line-height: 1.48;
+      font-size: 11pt;
+      max-width: 920px;
+      margin: 36px auto;
+    }
+    h1 {
+      font-size: 27pt;
+      margin: 0 0 12px;
+      color: #0f172a;
+    }
+    h2 {
+      font-size: 17pt;
+      margin-top: 30px;
+      color: #1f2937;
+      page-break-after: avoid;
+    }
+    h3 {
+      font-size: 13.5pt;
+      margin-top: 18px;
+      color: #374151;
+      page-break-after: avoid;
+    }
+    p { margin: 8px 0; }
+    ul, ol { margin-top: 6px; margin-bottom: 10px; }
+    li { margin: 4px 0; }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin: 12px 0 16px;
+      font-size: 10pt;
+    }
+    th, td {
+      border: 1px solid #9ca3af;
+      padding: 7px 8px;
+      vertical-align: top;
+    }
+    th {
+      background: #e5e7eb;
+      font-weight: 700;
+    }
+    pre {
+      background: #f3f4f6;
+      border: 1px solid #d1d5db;
+      padding: 10px 12px;
+      white-space: pre-wrap;
+      font-family: "Courier New", monospace;
+      font-size: 9.5pt;
+      margin: 10px 0 14px;
+    }
+    code { font-family: "Courier New", monospace; }
+    .note {
+      border-left: 4px solid #64748b;
+      background: #f8fafc;
+      padding: 9px 12px;
+      margin: 10px 0 14px;
+    }
+    figure {
+      margin: 16px 0 20px;
+      page-break-inside: avoid;
+    }
+    figure img {
+      width: 100%;
+      max-width: 860px;
+      border: 1px solid #cbd5e1;
+    }
+    figcaption {
+      color: #475569;
+      font-size: 10pt;
+      margin-top: 6px;
+      text-align: center;
+    }
+  </style>
+</head>
+<body>
+  <h1>DevOps AI Agent: Руководство По Развертыванию И Эксплуатации</h1>
+
+  <p>Документ описывает установку, первичную настройку и сопровождение проекта <b>DevOps AI Agent</b>.</p>
+  <p>Фокус документа — практическая эксплуатация: какие сервисы нужны, как они связаны, какие переменные окружения критичны, что проверять после запуска и как действовать при типовых сбоях.</p>
+  <p>Проект является персональным DevOps-ассистентом с web-интерфейсом, desktop shell, контролируемыми инструментами, журналом аудита, памятью сессий и системой подтверждений для рискованных действий.</p>
+
+  <h2>0. Где Скачать Проект</h2>
+  <p>Актуальная версия проекта для этого документа загружена в отдельную ветку GitHub:</p>
+  <pre>https://github.com/Rysevets/DevOps-AI-Agent/tree/devops-agent-release-docs-2026-05-13</pre>
+  <p>Скачать архив ветки можно по прямой ссылке:</p>
+  <pre>https://github.com/Rysevets/DevOps-AI-Agent/archive/refs/heads/devops-agent-release-docs-2026-05-13.zip</pre>
+
+  <h2>1. Целевая Система И Результат Развертывания</h2>
+  <p>В результате развертывания мы получаем контролируемую платформу для DevOps-работы с AI-ассистентом: оператор ставит задачу в интерфейсе, агент анализирует контекст, предлагает план и использует разрешенные инструменты для диагностики, подготовки изменений и выполнения подтвержденных операций.</p>
+  <p>Система не заменяет DevOps-инженера и не должна автоматически управлять production без контроля. Ее задача — ускорить рутинные операции, собрать контекст в одном месте, подсветить риски и выполнять действия только в рамках заданной политики.</p>
+  <p>DevOps AI Agent помогает оператору:</p>
+  <ul>
+    <li>разбирать логи и состояние сервисов;</li>
+    <li>готовить Docker, Git, CI/CD и deployment действия;</li>
+    <li>работать с SSH-серверами из заранее разрешенного списка;</li>
+    <li>вести историю сессий и память проекта;</li>
+    <li>создавать approval requests для команд, которые меняют состояние системы;</li>
+    <li>сохранять audit trail для последующей проверки.</li>
+  </ul>
+  <p>Все действия проходят через backend и tool layer. Перед выполнением команда классифицируется по уровню риска. Команды чтения могут выполняться сразу, а операции изменения требуют approval.</p>
+
+  <table>
+    <tr><th>Слой</th><th>Что делает</th><th>Где находится</th></tr>
+    <tr><td>UI</td><td>Чат, approvals, terminal output, sessions, servers, projects, logs, settings</td><td><code>apps/web</code>, <code>apps/desktop</code></td></tr>
+    <tr><td>API</td><td>Agent loop, LLM routing, tools, permissions, memory, audit</td><td><code>apps/api</code></td></tr>
+    <tr><td>Worker</td><td>Выполнение долгих approved-команд через очередь</td><td><code>apps/worker</code></td></tr>
+    <tr><td>Database</td><td>Сессии, сообщения, серверы, проекты, approvals, audit logs, memory items</td><td>PostgreSQL + pgvector</td></tr>
+    <tr><td>Queue</td><td>Очередь команд и фоновых задач</td><td>Redis + BullMQ</td></tr>
+    <tr><td>Tools</td><td>Shell, SSH, filesystem, Git, Docker, Kubernetes, Jenkins, logs, security audit, browser/desktop use</td><td><code>apps/api/src/tools</code></td></tr>
+  </table>
+
+  <div class="note">
+    <p><b>Главный принцип:</b> LLM предлагает действие, но выполнение проходит через контролируемый runtime, permission engine и audit trail.</p>
+  </div>
+
+  <figure>
+    <img src="/home/andrej/DevOps-AI-Agent/generated-docs/images/architecture.png" alt="Общая архитектура DevOps AI Agent">
+    <figcaption>Схема 1. Общая архитектура: интерфейсы, API, LLM provider, tools, база, очередь и worker.</figcaption>
+  </figure>
+
+  <h2>2. Архитектурный Поток</h2>
+  <p>Типовой пользовательский запрос проходит такой путь:</p>
+  <ol>
+    <li>Пользователь отправляет сообщение в Web UI или Desktop App.</li>
+    <li>API сохраняет сообщение в активную сессию.</li>
+    <li>Agent Core собирает контекст: summary сессии, task state, recent commands, project/server memory.</li>
+    <li>LLM Router отправляет prompt выбранному OpenAI-compatible provider.</li>
+    <li>Agent Core определяет, нужен ли tool call.</li>
+    <li>Permission Engine классифицирует действие.</li>
+    <li>Read-only действие выполняется и логируется.</li>
+    <li>Write/deploy/install/delete/secret action создает approval request.</li>
+    <li>После подтверждения команда выполняется API или worker-процессом.</li>
+    <li>Результат сохраняется в messages, command_runs, memory_items и audit_logs.</li>
+  </ol>
+
+  <pre>Operator
+  -> Web/Desktop UI
+  -> Fastify API
+  -> Agent Core
+  -> LLM Router
+  -> Permission Engine
+  -> Tool Executor
+  -> Local machine / SSH host / Docker / Git / Kubernetes</pre>
+
+  <figure>
+    <img src="/home/andrej/DevOps-AI-Agent/generated-docs/images/request-flow.png" alt="Жизненный цикл пользовательского запроса">
+    <figcaption>Схема 2. Жизненный цикл запроса: от сообщения оператора до audit trail.</figcaption>
+  </figure>
+
+  <h2>3. Роли И Зоны Ответственности Компонентов</h2>
+  <p>Компоненты проекта разделены по ответственности. UI показывает рабочее пространство оператора, API принимает решения и применяет политики, worker выполняет долгие подтвержденные операции, PostgreSQL хранит состояние, Redis связывает API и worker через очередь.</p>
+
+  <h3>3.1 Web UI</h3>
+  <p>Next.js приложение. Основной интерфейс оператора.</p>
+  <p>Ключевые возможности:</p>
+  <ul>
+    <li>чат с агентом и streaming ответов;</li>
+    <li>просмотр approvals и принятие решений;</li>
+    <li>просмотр терминального вывода;</li>
+    <li>работа с sessions, servers и projects;</li>
+    <li>панели для logs, policies, settings, models и files;</li>
+    <li>визуализация diff и operation timeline.</li>
+  </ul>
+
+  <h3>3.2 API</h3>
+  <p>Fastify backend на TypeScript. Это центральный runtime системы.</p>
+  <p>API отвечает за:</p>
+  <ul>
+    <li>agent loop;</li>
+    <li>маршрутизацию запросов к LLM provider;</li>
+    <li>работу с PostgreSQL и Redis;</li>
+    <li>permission checks;</li>
+    <li>создание и обработку approval requests;</li>
+    <li>вызов tools;</li>
+    <li>redaction секретов;</li>
+    <li>запись audit events.</li>
+  </ul>
+
+  <h3>3.3 Worker</h3>
+  <p>Worker нужен для операций, которые не должны выполняться внутри короткого HTTP-запроса.</p>
+  <p>Примеры: долгий deploy, SSH-команда, docker build, проверка логов на удаленном сервере.</p>
+  <p>API переводит command run в состояние <code>queued</code>, Redis хранит job, worker забирает job и записывает итог в базу.</p>
+
+  <h3>3.4 Database</h3>
+  <p>PostgreSQL хранит постоянное состояние. Расширение pgvector подключено для развития семантической памяти.</p>
+  <p>Основные таблицы:</p>
+  <ul>
+    <li><code>users</code> — локальный оператор и будущие пользователи;</li>
+    <li><code>projects</code> — проекты, workspace paths, metadata;</li>
+    <li><code>sessions</code> и <code>messages</code> — история диалогов;</li>
+    <li><code>servers</code> — инвентарь серверов;</li>
+    <li><code>command_runs</code> — команды и их статусы;</li>
+    <li><code>approval_requests</code> — запросы подтверждений;</li>
+    <li><code>audit_logs</code> — журнал событий;</li>
+    <li><code>memory_items</code> — долгосрочная память.</li>
+  </ul>
+
+  <h3>3.5 LLM Provider Layer</h3>
+  <p>Проект поддерживает OpenAI-compatible провайдеры.</p>
+  <table>
+    <tr><th>Provider</th><th>Переменные</th><th>Назначение</th></tr>
+    <tr><td><code>ai_cc</code></td><td><code>AI_CC_BASE_URL</code>, <code>AI_CC_API_KEY</code>, <code>AI_CC_MODEL</code></td><td>Основной удаленный provider</td></tr>
+    <tr><td><code>local</code></td><td><code>LOCAL_OPENAI_BASE_URL</code>, <code>LOCAL_OPENAI_API_KEY</code>, <code>LOCAL_OPENAI_MODEL</code></td><td>Локальный OpenAI-compatible endpoint или Ollama</td></tr>
+  </table>
+
+  <h3>3.6 Local Runner</h3>
+  <p>Local Runner ограничивает доступ агента к машине оператора.</p>
+  <p>Он использует allowlist рабочих директорий, capabilities и SSH hosts. Это важная часть безопасности: агент видит только те зоны, которые явно разрешены.</p>
+
+  <h2>4. Требования К Окружению</h2>
+  <table>
+    <tr><th>Категория</th><th>Минимум для разработки</th><th>Production-like рекомендация</th></tr>
+    <tr><td>CPU</td><td>4 cores</td><td>8+ cores суммарно по app/worker/db</td></tr>
+    <tr><td>RAM</td><td>8 GB</td><td>16-32 GB</td></tr>
+    <tr><td>Disk</td><td>40 GB free</td><td>100+ GB SSD, отдельно для БД</td></tr>
+    <tr><td>OS</td><td>Linux/macOS/Windows для разработки</td><td>Ubuntu Server 22.04/24.04</td></tr>
+    <tr><td>Runtime</td><td>Node.js 20+, npm 10+</td><td>Node.js 20+, Docker Engine, Compose plugin</td></tr>
+    <tr><td>State</td><td>Docker PostgreSQL + Redis</td><td>Отдельные PostgreSQL/Redis или managed services</td></tr>
+  </table>
+
+  <h2>5. Рекомендуемые Топологии Запуска</h2>
+
+  <h3>5.1 Локальный Контур</h3>
+  <p>Подходит для разработки, демонстрации и проверки базовых сценариев.</p>
+  <table>
+    <tr><th>Сервис</th><th>Где запускается</th><th>Комментарий</th></tr>
+    <tr><td>PostgreSQL</td><td>Docker Compose</td><td>Локальная БД с pgvector</td></tr>
+    <tr><td>Redis</td><td>Docker Compose</td><td>Очередь для worker</td></tr>
+    <tr><td>API</td><td>npm или Docker Compose</td><td>Backend агента</td></tr>
+    <tr><td>Web</td><td>npm или Docker Compose</td><td>UI на localhost:3000</td></tr>
+    <tr><td>Worker</td><td>npm или Docker Compose</td><td>Фоновая обработка команд</td></tr>
+  </table>
+
+  <h3>5.2 Server Контур</h3>
+  <p>Подходит для внутреннего стенда или небольшой команды.</p>
+  <table>
+    <tr><th>Узел</th><th>Роль</th><th>Что запускать</th></tr>
+    <tr><td>agent-app-1</td><td>Application node</td><td>API, Web UI, reverse proxy</td></tr>
+    <tr><td>agent-worker-1</td><td>Execution node</td><td>Worker, local runner tools, SSH client, Docker client</td></tr>
+    <tr><td>agent-db-1</td><td>State node</td><td>PostgreSQL + pgvector, Redis</td></tr>
+  </table>
+
+  <h3>5.3 Production-Like Контур</h3>
+  <p>Для production рекомендуется отделить stateful слой, app слой и execution слой.</p>
+  <figure>
+    <img src="/home/andrej/DevOps-AI-Agent/generated-docs/images/deployment-topology.png" alt="Production-like контур развертывания">
+    <figcaption>Схема 3. Production-like топология с отдельными app, execution и state слоями.</figcaption>
+  </figure>
+  <table>
+    <tr><th>Узел</th><th>Компоненты</th><th>Особенности</th></tr>
+    <tr><td>db-1</td><td>PostgreSQL primary</td><td>Регулярные backup, ограниченный network access</td></tr>
+    <tr><td>db-2</td><td>PostgreSQL standby</td><td>Резерв на случай сбоя primary</td></tr>
+    <tr><td>redis-1</td><td>Redis</td><td>Очереди worker, желательно managed/HA</td></tr>
+    <tr><td>app-1, app-2</td><td>API + Web</td><td>За reverse proxy или load balancer</td></tr>
+    <tr><td>worker-1, worker-2</td><td>Worker + runner tools</td><td>Доступ только к разрешенным workspaces и SSH hosts</td></tr>
+    <tr><td>operator desktop</td><td>Electron App</td><td>Опциональный локальный shell</td></tr>
+  </table>
+
+  <h2>6. Сетевые Доступы И Порты</h2>
+  <table>
+    <tr><th>Компонент</th><th>Порт</th><th>Кто должен иметь доступ</th><th>Комментарий</th></tr>
+    <tr><td>Web UI</td><td>3000 или 443 через proxy</td><td>Операторы</td><td>Внешний вход лучше отдавать через HTTPS</td></tr>
+    <tr><td>API</td><td>4000</td><td>Web UI, Desktop App, admin network</td><td>Не открывать без reverse proxy/auth</td></tr>
+    <tr><td>PostgreSQL</td><td>5432</td><td>API и worker</td><td>Не публиковать наружу</td></tr>
+    <tr><td>Redis</td><td>6379</td><td>API и worker</td><td>Не публиковать наружу</td></tr>
+    <tr><td>SSH targets</td><td>22</td><td>Worker/local runner</td><td>Только allowlisted hosts</td></tr>
+    <tr><td>Local model endpoint</td><td>11434</td><td>API</td><td>Если используется Ollama/local provider</td></tr>
+  </table>
+
+  <h2>7. Подготовка Машины</h2>
+  <p>Для Ubuntu Server установите базовые пакеты:</p>
+  <pre>sudo apt-get update
+sudo apt-get install -y ca-certificates curl git gnupg lsb-release ufw</pre>
+
+  <p>Установите Docker Engine:</p>
+  <pre>sudo install -m 0755 -d /etc/apt/keyrings
+curl -fsSL https://download.docker.com/linux/ubuntu/gpg \
+  | sudo gpg --dearmor -o /etc/apt/keyrings/docker.gpg
+sudo chmod a+r /etc/apt/keyrings/docker.gpg
+
+echo \
+  "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.gpg] https://download.docker.com/linux/ubuntu \
+  $(. /etc/os-release && echo "$VERSION_CODENAME") stable" \
+  | sudo tee /etc/apt/sources.list.d/docker.list &gt; /dev/null
+
+sudo apt-get update
+sudo apt-get install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+sudo usermod -aG docker "$USER"</pre>
+
+  <p>Установите Node.js 20+:</p>
+  <pre>curl -fsSL https://deb.nodesource.com/setup_20.x | sudo -E bash -
+sudo apt-get install -y nodejs
+node --version
+npm --version</pre>
+
+  <h2>8. Получение И Сборка Проекта</h2>
+  <pre>sudo mkdir -p /opt/devops-ai-agent
+sudo chown "$USER":"$USER" /opt/devops-ai-agent
+cd /opt/devops-ai-agent
+git clone https://github.com/Rysevets/DevOps-AI-Agent.git .
+npm install</pre>
+
+  <p>Проверить структуру:</p>
+  <pre>npm run build:shared
+npm run build:api
+npm run build:web
+npm run build:worker</pre>
+
+  <p>Полная сборка:</p>
+  <pre>npm run build:all</pre>
+
+  <h2>9. Конфигурация Окружения</h2>
+  <p>Создайте <code>.env</code> из шаблона:</p>
+  <pre>cp .env.example .env</pre>
+
+  <p>Базовый набор переменных:</p>
+  <pre>NODE_ENV=production
+API_PORT=4000
+WEB_PORT=3000
+DATABASE_URL=postgres://devops:&lt;password&gt;@db-1.internal:5432/devops_agent
+REDIS_URL=redis://redis-1.internal:6379
+
+DEFAULT_LLM_PROVIDER=ai_cc
+AI_CC_BASE_URL=https://api.ai.cc/v1
+AI_CC_API_KEY=&lt;api-key&gt;
+AI_CC_MODEL=gpt-5.4-mini
+
+LOCAL_OPENAI_BASE_URL=http://localhost:11434/v1
+LOCAL_OPENAI_API_KEY=ollama
+LOCAL_OPENAI_MODEL=llama3.1
+
+AGENT_WORKSPACE=/srv/devops-agent/workspace
+AUDIT_SECRET_SALT=&lt;random-hex&gt;
+
+LOCAL_RUNNER_ENABLED=true
+LOCAL_RUNNER_MODE=assist
+LOCAL_RUNNER_RUN_AS_USER=devops-agent
+AGENT_ALLOWED_WORKSPACES=/srv/devops-agent/workspace,/srv/projects
+AGENT_ENABLED_CAPABILITIES=shell,filesystem,git,docker,ssh,logs,security_audit,cicd_generator,computer_use,desktop_use
+AGENT_SSH_ALLOWED_HOSTS=staging-1.internal,prod-1.internal
+
+COMPUTER_USE_BROWSER_PATH=/usr/bin/google-chrome
+COMPUTER_USE_HEADLESS=true
+DESKTOP_USE_ENABLED=true</pre>
+
+  <p>Секреты генерируйте отдельно:</p>
+  <pre>openssl rand -hex 32</pre>
+
+  <div class="note">
+    <p><b>Важно:</b> production secrets нельзя хранить в репозитории. Для постоянной эксплуатации используйте secret manager или защищенное хранилище переменных окружения.</p>
+  </div>
+
+  <h2>10. Запуск Через Docker Compose</h2>
+  <p>Для локального запуска весь контур описан в <code>docker-compose.yml</code>.</p>
+  <pre>docker compose up -d postgres redis
+npm run db:migrate
+docker compose up -d api worker web</pre>
+
+  <p>Проверка контейнеров:</p>
+  <pre>docker compose ps</pre>
+
+  <p>Проверка API:</p>
+  <pre>curl http://localhost:4000/api/health</pre>
+
+  <p>Проверка Web UI:</p>
+  <pre>curl -I http://localhost:3000</pre>
+
+  <h2>11. Запуск Для Разработки</h2>
+  <p>Удобный порядок запуска в development mode:</p>
+  <pre>docker compose up -d postgres redis
+npm run db:migrate
+npm run dev:api
+npm run dev -w @devops-agent/worker
+npm run dev:web</pre>
+
+  <p>Открыть интерфейс:</p>
+  <pre>http://localhost:3000</pre>
+
+  <p>Проверить backend:</p>
+  <pre>http://localhost:4000/api/health</pre>
+
+  <h2>12. Desktop-Сборка</h2>
+  <p>Desktop App собирается через Electron и electron-builder.</p>
+  <p>Запуск в режиме разработки:</p>
+  <pre>npm run desktop:dev</pre>
+
+  <p>Сборка установочных пакетов:</p>
+  <pre>npm run desktop:dist</pre>
+
+  <p>Ожидаемые артефакты:</p>
+  <table>
+    <tr><th>OS</th><th>Формат</th><th>Где искать</th></tr>
+    <tr><td>Linux</td><td>AppImage, deb</td><td><code>apps/desktop/dist-packages</code></td></tr>
+    <tr><td>macOS</td><td>dmg</td><td><code>apps/desktop/dist-packages</code></td></tr>
+    <tr><td>Windows</td><td>NSIS installer</td><td><code>apps/desktop/dist-packages</code></td></tr>
+  </table>
+
+  <p>В desktop mode API должен быть локальным:</p>
+  <pre>DESKTOP_MODE=true
+LOCAL_AUTH_TOKEN=&lt;random-token&gt;</pre>
+
+  <p>Все локальные API-запросы, кроме healthcheck, должны передавать:</p>
+  <pre>x-local-auth-token: &lt;random-token&gt;</pre>
+
+  <h2>13. Модель Доступов И Подтверждений</h2>
+  <p>Permission Engine использует классы риска.</p>
+  <figure>
+    <img src="/home/andrej/DevOps-AI-Agent/generated-docs/images/approval-flow.png" alt="Approval и безопасность выполнения команд">
+    <figcaption>Схема 4. Как permission engine решает: выполнить, запросить approval или заблокировать.</figcaption>
+  </figure>
+  <table>
+    <tr><th>Класс</th><th>Пример</th><th>Поведение</th></tr>
+    <tr><td><code>READ_ONLY</code></td><td><code>ls -la</code>, <code>docker ps</code></td><td>Выполнить и залогировать</td></tr>
+    <tr><td><code>WRITE</code></td><td><code>echo hi &gt; file</code></td><td>Создать approval</td></tr>
+    <tr><td><code>CREATE</code></td><td><code>mkdir app</code></td><td>Создать approval</td></tr>
+    <tr><td><code>EDIT</code></td><td><code>sed -i ...</code>, <code>git commit</code></td><td>Создать approval</td></tr>
+    <tr><td><code>DELETE</code></td><td><code>rm file</code></td><td>Создать approval</td></tr>
+    <tr><td><code>DEPLOY</code></td><td><code>docker compose up -d</code></td><td>Создать approval</td></tr>
+    <tr><td><code>INSTALL</code></td><td><code>apt-get install nginx</code></td><td>Создать approval</td></tr>
+    <tr><td><code>DESTRUCTIVE</code></td><td><code>rm -rf /</code>, <code>mkfs</code></td><td>Требовать сильное подтверждение</td></tr>
+    <tr><td><code>SECRET_ACCESS</code></td><td><code>cat .env</code>, <code>printenv</code></td><td>Approval + redaction</td></tr>
+    <tr><td><code>NETWORK_SCAN</code></td><td><code>nmap 10.0.0.0/24</code></td><td>Только в allowlist</td></tr>
+    <tr><td><code>DANGEROUS</code></td><td><code>hydra</code>, <code>sqlmap</code></td><td>Блокировать</td></tr>
+  </table>
+
+  <h2>14. Проверки После Первого Запуска</h2>
+  <p>Проверка БД:</p>
+  <pre>docker compose exec postgres psql -U devops -d devops_agent -c '\dt'</pre>
+
+  <p>Проверка Redis:</p>
+  <pre>docker compose exec redis redis-cli ping</pre>
+
+  <p>Проверка unit tests:</p>
+  <pre>npm test -w @devops-agent/api
+npm test -w @devops-agent/web</pre>
+
+  <p>Проверка eval сценариев:</p>
+  <pre>npm run evals:api</pre>
+
+  <p>Функциональный smoke test:</p>
+  <ol>
+    <li>Открыть Web UI.</li>
+    <li>Создать новую session.</li>
+    <li>Попросить агента выполнить read-only диагностику, например <code>docker ps</code>.</li>
+    <li>Попросить создать тестовый файл в allowed workspace.</li>
+    <li>Проверить, что появилось approval request.</li>
+    <li>Отклонить approval и убедиться, что команда не выполнена.</li>
+    <li>Повторить тест с безопасной командой и подтвердить approval.</li>
+  </ol>
+
+  <h2>15. Эксплуатационный Чеклист</h2>
+  <table>
+    <tr><th>Проверка</th><th>Команда или место</th><th>Нормальное состояние</th></tr>
+    <tr><td>API health</td><td><code>curl /api/health</code></td><td>API отвечает без ошибки</td></tr>
+    <tr><td>Web UI</td><td>browser или <code>curl -I</code></td><td>Страница открывается</td></tr>
+    <tr><td>PostgreSQL</td><td><code>pg_isready</code></td><td>accepting connections</td></tr>
+    <tr><td>Redis</td><td><code>redis-cli ping</code></td><td><code>PONG</code></td></tr>
+    <tr><td>Worker</td><td><code>docker compose logs worker</code></td><td>Нет постоянных ошибок подключения</td></tr>
+    <tr><td>Approvals</td><td>Web UI approvals page</td><td>Нет старых pending-запросов без владельца</td></tr>
+    <tr><td>Audit</td><td><code>audit_logs</code></td><td>События пишутся</td></tr>
+    <tr><td>Workspace</td><td><code>df -h</code></td><td>Достаточно места на диске</td></tr>
+  </table>
+
+  <h2>16. Backup И Восстановление</h2>
+  <p>Резервировать нужно не только БД, но и операционный контекст.</p>
+  <ul>
+    <li>PostgreSQL database;</li>
+    <li>секреты и production <code>.env</code>;</li>
+    <li>workspace artifacts;</li>
+    <li>конфигурацию reverse proxy;</li>
+    <li>desktop/runtime config, если используется desktop mode.</li>
+  </ul>
+
+  <p>PostgreSQL backup:</p>
+  <pre>pg_dump -h db-1.internal -U devops devops_agent &gt; devops_agent.sql</pre>
+
+  <p>Restore:</p>
+  <pre>createdb -h db-1.internal -U devops devops_agent
+psql -h db-1.internal -U devops devops_agent &lt; devops_agent.sql</pre>
+
+  <p>Локальный backup Docker volume:</p>
+  <pre>docker run --rm \
+  -v devops-ai-agent_postgres_data:/var/lib/postgresql/data:ro \
+  -v "$PWD/backups":/backup \
+  alpine tar czf /backup/postgres_data.tgz /var/lib/postgresql/data</pre>
+
+  <h2>17. Monitoring И Alerting</h2>
+  <p>Минимальный набор метрик и событий:</p>
+  <ul>
+    <li>доступность <code>/api/health</code>;</li>
+    <li>доступность Web UI;</li>
+    <li>ошибки LLM provider;</li>
+    <li>длина Redis queue;</li>
+    <li>статус worker процесса;</li>
+    <li>количество failed command runs;</li>
+    <li>долгие pending approvals;</li>
+    <li>ошибки доступа к PostgreSQL;</li>
+    <li>заполненность диска;</li>
+    <li>попытки blocked/dangerous commands;</li>
+    <li>частота secret access requests.</li>
+  </ul>
+
+  <h2>18. Диагностика Инцидентов</h2>
+
+  <h3>18.1 API Не Стартует</h3>
+  <pre>docker compose logs api
+echo "$DATABASE_URL"
+echo "$REDIS_URL"
+curl http://localhost:4000/api/health</pre>
+  <p>Чаще всего причина в недоступной БД, неправильном <code>.env</code> или конфликте порта 4000.</p>
+
+  <h3>18.2 Web UI Открывается, Но Чат Не Работает</h3>
+  <pre>curl http://localhost:4000/api/health
+echo "$NEXT_PUBLIC_API_URL"
+docker compose logs web</pre>
+  <p>Проверьте, что browser может достучаться до публичного API URL.</p>
+
+  <h3>18.3 Approved Команда Зависла</h3>
+  <pre>docker compose logs worker
+docker compose exec redis redis-cli ping
+docker compose exec redis redis-cli INFO</pre>
+  <p>Проверьте Redis, worker и статус command run в базе.</p>
+
+  <h3>18.4 SSH Команды Блокируются</h3>
+  <pre>echo "$AGENT_SSH_ALLOWED_HOSTS"
+ssh user@staging-1.internal hostname</pre>
+  <p>Хост должен быть разрешен в allowlist. Запись <code>user@host</code> нормализуется до host.</p>
+
+  <h3>18.5 Docker Tool Не Имеет Доступа</h3>
+  <pre>ls -l /var/run/docker.sock
+docker ps</pre>
+  <p>Если API/worker работает в контейнере, проверьте mount Docker socket. Для production лучше выделить отдельный execution runner, потому что Docker socket дает высокий уровень доступа к host.</p>
+
+  <h3>18.6 LLM Provider Возвращает Ошибки</h3>
+  <pre>echo "$DEFAULT_LLM_PROVIDER"
+echo "$AI_CC_BASE_URL"
+echo "$AI_CC_MODEL"</pre>
+  <p>Проверьте API key, model name, rate limits и сетевой доступ до provider endpoint.</p>
+
+  <h2>19. Production Hardening</h2>
+  <p>Перед настоящей эксплуатацией рекомендуется закрыть следующие пункты:</p>
+  <ul>
+    <li>добавить полноценную аутентификацию и RBAC;</li>
+    <li>реализовать strong approval UX для destructive actions;</li>
+    <li>перенести secrets в secret manager;</li>
+    <li>изолировать command runners по проектам;</li>
+    <li>ограничить Docker socket или заменить его безопасным runner API;</li>
+    <li>настроить HTTPS и reverse proxy;</li>
+    <li>добавить регулярные backup и restore drills;</li>
+    <li>включить централизованный monitoring и alerting;</li>
+    <li>хранить deploy artifacts и evidence для последующего разбора;</li>
+    <li>развить MCP transport для внешних tool servers.</li>
+  </ul>
+
+  <h2>20. Порядок Первого Ввода В Эксплуатацию</h2>
+  <ol>
+    <li>Подготовить серверы и сетевые доступы.</li>
+    <li>Установить Docker, Docker Compose plugin, Node.js 20+.</li>
+    <li>Склонировать репозиторий.</li>
+    <li>Создать production <code>.env</code>.</li>
+    <li>Сгенерировать секреты.</li>
+    <li>Поднять PostgreSQL и Redis.</li>
+    <li>Применить миграции.</li>
+    <li>Собрать API, Web, Worker.</li>
+    <li>Запустить API и проверить healthcheck.</li>
+    <li>Запустить worker и проверить подключение к Redis.</li>
+    <li>Запустить Web UI.</li>
+    <li>Настроить reverse proxy и HTTPS.</li>
+    <li>Ограничить <code>AGENT_ALLOWED_WORKSPACES</code>.</li>
+    <li>Ограничить <code>AGENT_SSH_ALLOWED_HOSTS</code>.</li>
+    <li>Проверить read-only сценарий.</li>
+    <li>Проверить approval flow.</li>
+    <li>Проверить redaction секретов.</li>
+    <li>Запустить tests и evals.</li>
+    <li>Настроить backup.</li>
+    <li>Настроить monitoring.</li>
+  </ol>
+
+  <h2>21. Что Передать При Смене Или Передаче Проекта</h2>
+  <table>
+    <tr><th>Что передать</th><th>Зачем</th></tr>
+    <tr><td>Список серверов и ролей</td><td>Понимать, где app, worker, db и redis</td></tr>
+    <tr><td>DNS names и IP</td><td>Быстро диагностировать сетевые проблемы</td></tr>
+    <tr><td>Открытые порты</td><td>Проверять firewall и security posture</td></tr>
+    <tr><td>Путь к репозиторию</td><td>Обновления и сборка</td></tr>
+    <tr><td>Путь к <code>.env</code> и secret manager</td><td>Понимать, где конфигурация</td></tr>
+    <tr><td>Активный LLM provider и model</td><td>Диагностика качества и ошибок модели</td></tr>
+    <tr><td>Allowed workspaces</td><td>Контроль зоны доступа агента</td></tr>
+    <tr><td>Allowed SSH hosts</td><td>Контроль удаленных целей</td></tr>
+    <tr><td>Список capabilities</td><td>Понимать, какие tools включены</td></tr>
+    <tr><td>Команды healthcheck</td><td>Быстрая проверка состояния</td></tr>
+    <tr><td>Процедура backup/restore</td><td>Восстановление после сбоя</td></tr>
+    <tr><td>Известные ограничения</td><td>RBAC, strong approval UX, isolated runners, full MCP transport</td></tr>
+  </table>
+</body>
+</html>

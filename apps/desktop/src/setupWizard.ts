@@ -111,7 +111,7 @@ export function setupWizardHtml(report: HealthReport, config: DesktopConfig, pat
               <label>Postgres DATABASE_URL<input id="databaseUrl" /></label>
               <label>Redis REDIS_URL<input id="redisUrl" /></label>
             </div>
-            <p>Docker/Postgres/Redis не устанавливаются и не запускаются молча. Если они недоступны, wizard оставит diagnostics screen.</p>
+            <p>В Power Mode приложение управляемо запускает Postgres и Redis через Docker Compose при старте. Docker не устанавливается автоматически: если Docker/Compose недоступны, wizard оставит diagnostics screen.</p>
           </section>
 
           <section class="panel step hidden" data-step="2">

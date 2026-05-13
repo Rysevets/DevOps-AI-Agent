@@ -18,13 +18,14 @@ export type HealthReport = {
 
 export async function runHealthcheck(config: DesktopConfig) {
   const platform = platformSummary();
-  const [api, web, postgres, redis, ollama, docker, git, ssh] = await Promise.all([
+  const [api, web, postgres, redis, ollama, docker, dockerCompose, git, ssh] = await Promise.all([
     httpCheck("API", `http://127.0.0.1:${config.apiPort}/api/health`, config.localAuthToken),
     httpCheck("Web", `http://127.0.0.1:${config.webPort}`),
     tcpCheck("Postgres", config.databaseUrl),
     tcpCheck("Redis", config.redisUrl),
     httpCheck("Ollama", `${config.ollamaUrl.replace(/\/$/, "")}/api/tags`, undefined, true),
     commandCheck("Docker", "docker", ["--version"], true),
+    commandCheck("Docker Compose", "docker", ["compose", "version"], true),
     commandCheck("Git", "git", ["--version"]),
     commandCheck("SSH", "ssh", ["-V"])
   ]);
@@ -38,6 +39,7 @@ export async function runHealthcheck(config: DesktopConfig) {
       redis,
       ollama,
       docker,
+      dockerCompose,
       git,
       ssh
     ]

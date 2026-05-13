@@ -90,6 +90,9 @@ export interface ServerSecretStatus {
   sshTarget: string;
   sudoPasswordConfigured: boolean;
   updatedAt?: string | null;
+  storedSecretPresent?: boolean;
+  unreadable?: boolean;
+  warning?: string | null;
 }
 
 export interface ProjectInventoryRecord {

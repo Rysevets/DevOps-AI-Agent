@@ -20,7 +20,7 @@ export function ServersConsole() {
   const [activity, setActivity] = useState("");
   const [saving, setSaving] = useState(false);
   const [sudoPassword, setSudoPassword] = useState("");
-  const [sudoSecretStatus, setSudoSecretStatus] = useState<{ configured: boolean; updatedAt?: string | null }>({ configured: false });
+  const [sudoSecretStatus, setSudoSecretStatus] = useState<{ configured: boolean; updatedAt?: string | null; warning?: string | null }>({ configured: false });
   const [savingSecret, setSavingSecret] = useState(false);
   const [draft, setDraft] = useState({ name: "", host: "", port: "22", username: "", authType: "ssh_key", sshCommand: "", tags: "", projectId: "" });
 
@@ -87,7 +87,7 @@ export function ServersConsole() {
     });
     setSudoPassword("");
     fetchServerSecretStatus(DEFAULT_USER_ID, serverLabel(selectedServer))
-      .then((status) => setSudoSecretStatus({ configured: status.sudoPasswordConfigured, updatedAt: status.updatedAt }))
+      .then((status) => setSudoSecretStatus({ configured: status.sudoPasswordConfigured, updatedAt: status.updatedAt, warning: status.warning ?? null }))
       .catch(() => setSudoSecretStatus({ configured: false }));
   }, [selectedServer?.id, selectedServer?.host, selectedServer?.port, selectedServer?.username, selectedServer?.name, selectedServer?.project_id]);
 
@@ -141,7 +141,7 @@ export function ServersConsole() {
     try {
       const status = await saveServerSudoPassword({ userId: DEFAULT_USER_ID, sshTarget: serverLabel(selectedServer), password: sudoPassword });
       setSudoPassword("");
-      setSudoSecretStatus({ configured: status.sudoPasswordConfigured, updatedAt: status.updatedAt });
+      setSudoSecretStatus({ configured: status.sudoPasswordConfigured, updatedAt: status.updatedAt, warning: status.warning ?? null });
       setActivity(`Sudo-пароль сохранён для ${serverLabel(selectedServer)}. Пароль не передается в чат и не показывается агенту.`);
     } catch (error) {
       setActivity(error instanceof Error ? error.message : String(error));
@@ -155,7 +155,7 @@ export function ServersConsole() {
     setSavingSecret(true);
     try {
       await deleteServerSudoPassword({ userId: DEFAULT_USER_ID, sshTarget: serverLabel(selectedServer) });
-      setSudoSecretStatus({ configured: false });
+      setSudoSecretStatus({ configured: false, warning: null });
       setActivity(`Sudo-пароль удалён для ${serverLabel(selectedServer)}.`);
     } catch (error) {
       setActivity(error instanceof Error ? error.message : String(error));
@@ -405,6 +405,7 @@ export function ServersConsole() {
                       {sudoSecretStatus.configured ? "sudo-пароль сохранён" : "sudo-пароль не задан"}
                     </span>
                     {sudoSecretStatus.updatedAt ? <span className="metaBadge">обновлён {new Date(sudoSecretStatus.updatedAt).toLocaleString()}</span> : null}
+                    {sudoSecretStatus.warning ? <p className="muted">{sudoSecretStatus.warning}</p> : null}
                   </div>
                   <label>
                     Sudo password

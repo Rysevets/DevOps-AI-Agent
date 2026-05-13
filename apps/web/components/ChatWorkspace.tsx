@@ -1122,13 +1122,20 @@ function TerminalTab({ commands, terminalFallback }: { commands: CommandRunRecor
 function SudoSecretPrompt({ userId, sshTarget, onDecision }: { userId: string; sshTarget: string; onDecision: (message: string) => void }) {
   const [password, setPassword] = useState("");
   const [configured, setConfigured] = useState(false);
+  const [warning, setWarning] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
     if (!sshTarget) return;
     fetchServerSecretStatus(userId, sshTarget)
-      .then((status) => setConfigured(status.sudoPasswordConfigured))
-      .catch(() => setConfigured(false));
+      .then((status) => {
+        setConfigured(status.sudoPasswordConfigured);
+        setWarning(status.warning ?? null);
+      })
+      .catch(() => {
+        setConfigured(false);
+        setWarning(null);
+      });
   }, [sshTarget, userId]);
 
   if (!sshTarget) return null;
@@ -1137,9 +1144,10 @@ function SudoSecretPrompt({ userId, sshTarget, onDecision }: { userId: string; s
     if (!password) return;
     setSaving(true);
     try {
-      await saveServerSudoPassword({ userId, sshTarget, password });
+      const status = await saveServerSudoPassword({ userId, sshTarget, password });
       setPassword("");
-      setConfigured(true);
+      setConfigured(status.sudoPasswordConfigured);
+      setWarning(status.warning ?? null);
       onDecision(`Sudo-пароль сохранён для ${sshTarget}. Теперь можно подтвердить и запустить команду.`);
     } catch (error) {
       onDecision(error instanceof Error ? error.message : String(error));
@@ -1155,6 +1163,7 @@ function SudoSecretPrompt({ userId, sshTarget, onDecision }: { userId: string; s
         Эта SSH-команда использует `sudo`. Пароль вводится здесь, не отправляется в чат и не показывается агенту. При выполнении он будет передан только в stdin для `sudo -S`.
       </p>
       <span className={`sessionBadge ${configured ? "ok" : "warn"}`}>{configured ? "sudo-пароль уже сохранён" : "sudo-пароль не задан"}</span>
+      {warning ? <p className="muted">{warning}</p> : null}
       <label>
         Sudo password для {sshTarget}
         <input

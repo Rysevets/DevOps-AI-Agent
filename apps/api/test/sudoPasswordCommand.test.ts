@@ -6,6 +6,8 @@ describe("sudo password command wrapper", () => {
     expect(commandNeedsSudo("sudo apt-get update")).toBe(true);
     expect(commandNeedsSudo("set -e; sudo mkdir -p /srv/gitlab")).toBe(true);
     expect(commandNeedsSudo("set -e\nsudo mkdir -p /srv/gitlab")).toBe(true);
+    expect(commandNeedsSudo("state=$(sudo docker inspect gitlab 2>/dev/null || echo missing)")).toBe(true);
+    expect(commandNeedsSudo("if [ -f /tmp/x ]; then __devops_sudo rm -rf /tmp/x; fi")).toBe(true);
     expect(commandNeedsSudo("echo nosudo")).toBe(false);
   });
 
@@ -20,8 +22,10 @@ describe("sudo password command wrapper", () => {
   });
 
   it("rewrites sudo calls after shell separators without touching ordinary words", () => {
-    const rewritten = rewriteSudoInvocations("echo nosudo; sudo id\nif true; then sudo whoami; fi");
+    const rewritten = rewriteSudoInvocations("echo nosudo; sudo id\nif sudo -n true; then sudo whoami; fi\nstate=$(sudo docker inspect gitlab || echo missing)");
     expect(rewritten).toContain("echo nosudo; __devops_sudo id");
+    expect(rewritten).toContain("if __devops_sudo -n true");
     expect(rewritten).toContain("then __devops_sudo whoami");
+    expect(rewritten).toContain("state=$(__devops_sudo docker inspect gitlab || echo missing)");
   });
 });

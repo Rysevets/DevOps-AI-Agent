@@ -1,5 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync, chmodSync } from "node:fs";
 import path from "node:path";
+import dotenv from "dotenv";
 import { createLocalAuthToken, DESKTOP_HOST } from "./security.js";
 import type { RuntimePaths } from "./runtimePaths.js";
 
@@ -13,6 +14,7 @@ export type DesktopConfig = {
   apiPort?: number;
   webPort?: number;
   localAuthToken: string;
+  serverSecretKey: string;
   dataDirectory: string;
   logsDirectory: string;
   databaseUrl: string;
@@ -34,6 +36,7 @@ export type DesktopConfig = {
 };
 
 export function loadDesktopConfig(paths: RuntimePaths): DesktopConfig {
+  loadDesktopEnv(paths);
   const file = configPath(paths);
   if (!existsSync(file)) {
     const created = defaultConfig(paths);
@@ -47,7 +50,8 @@ export function loadDesktopConfig(paths: RuntimePaths): DesktopConfig {
       ...parsed,
       version: 1,
       host: DESKTOP_HOST,
-      localAuthToken: parsed.localAuthToken || createLocalAuthToken()
+      localAuthToken: parsed.localAuthToken || createLocalAuthToken(),
+      serverSecretKey: parsed.serverSecretKey || parsed.localAuthToken || createLocalAuthToken()
     };
   } catch {
     const created = defaultConfig(paths);
@@ -74,6 +78,7 @@ export function updateDesktopConfig(paths: RuntimePaths, current: DesktopConfig,
     version: 1,
     host: DESKTOP_HOST,
     localAuthToken: patch.localAuthToken || current.localAuthToken || createLocalAuthToken(),
+    serverSecretKey: patch.serverSecretKey || current.serverSecretKey || current.localAuthToken || createLocalAuthToken(),
     aiCcApiKey: patch.aiCcApiKey === "configured" ? current.aiCcApiKey : patch.aiCcApiKey ?? current.aiCcApiKey,
     ollamaThink: Boolean(patch.ollamaThink ?? current.ollamaThink),
     runtimeMode: patch.runtimeMode === "portable" ? "portable" : "power",
@@ -96,6 +101,7 @@ function defaultConfig(paths: RuntimePaths): DesktopConfig {
     setupCompleted: false,
     host: DESKTOP_HOST,
     localAuthToken: createLocalAuthToken(),
+    serverSecretKey: createLocalAuthToken(),
     dataDirectory: path.join(paths.userDataDir, "data"),
     logsDirectory: paths.logsDir,
     databaseUrl: "postgres://devops:devops@127.0.0.1:5432/devops_agent",
@@ -119,4 +125,16 @@ function defaultConfig(paths: RuntimePaths): DesktopConfig {
 
 function configPath(paths: RuntimePaths) {
   return path.join(paths.configDir, "desktop-config.json");
+}
+
+function loadDesktopEnv(paths: RuntimePaths) {
+  const candidates = [
+    path.join(paths.userDataDir, ".env"),
+    path.join(paths.configDir, ".env"),
+    path.join(paths.appRoot, ".env"),
+    path.join(process.cwd(), ".env")
+  ];
+  for (const file of candidates) {
+    if (existsSync(file)) dotenv.config({ path: file, override: false });
+  }
 }

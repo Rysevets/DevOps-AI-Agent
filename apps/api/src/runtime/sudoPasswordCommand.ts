@@ -1,9 +1,9 @@
 export function commandNeedsSudo(command: string) {
-  return /(^|[;&|]\s*)sudo(\s|$)/m.test(command);
+  return /\b__devops_sudo\b/.test(command) || /(^|[;&|]\s*|\$\(\s*|\bif\s+|\bthen\s+|\bdo\s+|\bwhile\s+)sudo(\s|$)/m.test(command);
 }
 
 export function rewriteSudoInvocations(command: string) {
-  return command.replace(/(^|[;&|]\s*|\bthen\s+|\bdo\s+)sudo(?=\s)/gm, "$1__devops_sudo");
+  return command.replace(/(^|[;&|]\s*|\$\(\s*|\bif\s+|\bthen\s+|\bdo\s+|\bwhile\s+)sudo(?=\s)/gm, "$1__devops_sudo");
 }
 
 export function withSudoPasswordFunction(command: string) {

@@ -123,6 +123,126 @@ describe("remote docker/gitlab command formatter", () => {
     expect(summary).not.toContain("подготовку директории данных");
   });
 
+  it("points sudo password failures to the server secret UI instead of chat", () => {
+    const summary = formatRemoteCommandSummary({
+      command: "ssh test@100.75.157.31 'sudo mkdir -p /srv/gitlab'",
+      summaryKind: "gitlab_deploy",
+      exitCode: 1,
+      output: "sudo: a terminal is required to read the password\nsudo: a password is required"
+    });
+    expect(summary).toContain("Root / sudo доступ");
+    expect(summary).toContain("Sudo password");
+    expect(summary).toContain("пароль нельзя отправлять в чат");
+  });
+
+  it("summarizes Jenkins preflight, deploy, verify, and removal", () => {
+    const preflight = formatRemoteCommandSummary({
+      command: "echo JENKINS_PREFLIGHT_STATUS=WARN",
+      summaryKind: "jenkins_preflight",
+      output: "JENKINS_DISK_AVAILABLE_GB=12\nJENKINS_PREFLIGHT_STATUS=WARN"
+    });
+    expect(preflight).toContain("preflight перед деплоем Jenkins");
+    expect(preflight).toContain("Preflight status: WARN");
+
+    const deploy = formatRemoteCommandSummary({
+      command: "docker compose -f /srv/jenkins/docker-compose.yml up -d",
+      summaryKind: "jenkins_deploy",
+      exitCode: 0,
+      output: "Container jenkins Started\nJENKINS_HTTP_READY=OK"
+    });
+    expect(deploy).toContain("Jenkins deploy");
+    expect(deploy).toContain("readiness-проверку");
+
+    const verify = formatRemoteCommandSummary({
+      command: "docker inspect jenkins && echo JENKINS_HTTP_READY=OK",
+      summaryKind: "jenkins_verify",
+      exitCode: 0,
+      output: "Status=running\nJENKINS_HTTP_READY=OK"
+    });
+    expect(verify).toContain("Read-only проверка Jenkins");
+    expect(verify).toContain("HTTP readiness `/login`: OK");
+
+    const removal = formatRemoteCommandSummary({
+      command: "rm -rf /srv/jenkins",
+      summaryKind: "jenkins_removal",
+      exitCode: 0,
+      output: "Jenkins directory removed: /srv/jenkins"
+    });
+    expect(removal).toContain("Удаление Jenkins");
+  });
+
+  it("summarizes Nexus preflight, deploy, verify, and removal", () => {
+    const preflight = formatRemoteCommandSummary({
+      command: "echo NEXUS_PREFLIGHT_STATUS=WARN",
+      summaryKind: "nexus_preflight",
+      output: "NEXUS_DISK_AVAILABLE_GB=18\nNEXUS_PREFLIGHT_STATUS=WARN"
+    });
+    expect(preflight).toContain("preflight перед деплоем Nexus");
+    expect(preflight).toContain("Preflight status: WARN");
+
+    const deploy = formatRemoteCommandSummary({
+      command: "docker compose -f /srv/nexus/docker-compose.yml up -d",
+      summaryKind: "nexus_deploy",
+      exitCode: 0,
+      output: "Container nexus Started\nNEXUS_HTTP_READY=OK"
+    });
+    expect(deploy).toContain("Nexus deploy");
+    expect(deploy).toContain("readiness-проверку");
+
+    const verify = formatRemoteCommandSummary({
+      command: "docker inspect nexus && echo NEXUS_HTTP_READY=OK",
+      summaryKind: "nexus_verify",
+      exitCode: 0,
+      output: "Status=running\nNEXUS_HTTP_READY=OK"
+    });
+    expect(verify).toContain("Read-only проверка Nexus");
+    expect(verify).toContain("HTTP readiness: OK");
+
+    const removal = formatRemoteCommandSummary({
+      command: "rm -rf /srv/nexus",
+      summaryKind: "nexus_removal",
+      exitCode: 0,
+      output: "Nexus directory removed: /srv/nexus"
+    });
+    expect(removal).toContain("Удаление Nexus");
+  });
+
+  it("summarizes SonarQube preflight, deploy, verify, and removal", () => {
+    const preflight = formatRemoteCommandSummary({
+      command: "echo SONARQUBE_PREFLIGHT_STATUS=WARN",
+      summaryKind: "sonarqube_preflight",
+      output: "SONARQUBE_VM_MAX_MAP_COUNT=65530\nSONARQUBE_PREFLIGHT_STATUS=WARN"
+    });
+    expect(preflight).toContain("preflight перед деплоем SonarQube");
+    expect(preflight).toContain("vm.max_map_count");
+
+    const deploy = formatRemoteCommandSummary({
+      command: "docker compose -f /srv/sonarqube/docker-compose.yml up -d",
+      summaryKind: "sonarqube_deploy",
+      exitCode: 0,
+      output: "Container sonarqube Started\nSONARQUBE_HTTP_READY=OK\n{\"status\":\"UP\"}"
+    });
+    expect(deploy).toContain("SonarQube deploy");
+    expect(deploy).toContain("готов к работе");
+
+    const verify = formatRemoteCommandSummary({
+      command: "curl http://localhost:9000/api/system/status",
+      summaryKind: "sonarqube_verify",
+      exitCode: 0,
+      output: "{\"status\":\"UP\"}\nSONARQUBE_HTTP_READY=OK"
+    });
+    expect(verify).toContain("Read-only проверка SonarQube");
+    expect(verify).toContain("api/system/status");
+
+    const removal = formatRemoteCommandSummary({
+      command: "rm -rf /srv/sonarqube",
+      summaryKind: "sonarqube_removal",
+      exitCode: 0,
+      output: "SonarQube directory removed: /srv/sonarqube"
+    });
+    expect(removal).toContain("Удаление SonarQube");
+  });
+
   it("summarizes docker group membership changes with a relogin warning", () => {
     const summary = formatRemoteCommandSummary({
       command: "sudo groupadd -f docker && sudo usermod -aG docker test && echo DOCKER_GROUP_MEMBERSHIP_UPDATED=YES",
@@ -135,6 +255,46 @@ describe("remote docker/gitlab command formatter", () => {
     expect(summary).toContain("пользователь добавлен");
     expect(summary).toContain("новый SSH-login");
     expect(summary).toContain("root-equivalent");
+  });
+
+  it("summarizes disk remediation analysis, expansion, and cleanup", () => {
+    const analysis = formatRemoteCommandSummary({
+      command: "echo DISK_REMEDIATION_STATUS=EXPAND_ROOT",
+      summaryKind: "disk_remediation_analysis",
+      host: "test@100.79.174.87",
+      output: [
+        "ROOT_FREE_GB=6",
+        "ROOT_LV_PATH=/dev/mapper/ubuntu--vg-ubuntu--lv",
+        "ROOT_VG_FREE_GB=12",
+        "CLEANUP_RECLAIM_ESTIMATE_GB=3",
+        "CLEANUP_SAFE_TARGETS=/var/log/journal,/var/cache/apt/archives,/tmp,/var/tmp",
+        "DISK_REMEDIATION_STATUS=EXPAND_ROOT"
+      ].join("\n")
+    });
+    expect(analysis).toContain("анализ файловой системы");
+    expect(analysis).toContain("EXPAND_ROOT");
+    expect(analysis).toContain("/dev/mapper/ubuntu--vg-ubuntu--lv");
+    expect(analysis).toContain("Рекомендация: расширить root filesystem");
+
+    const expand = formatRemoteCommandSummary({
+      command: "root_lv_path='/dev/mapper/ubuntu--vg-ubuntu--lv'\n__devops_sudo lvextend -r -l +100%FREE \"$root_lv_path\"",
+      summaryKind: "disk_expand_root",
+      exitCode: 0,
+      output: "ROOT_FREE_GB_BEFORE=6\nROOT_FREE_GB_AFTER=18"
+    });
+    expect(expand).toContain("Расширение root filesystem");
+    expect(expand).toContain("свободно до расширения");
+    expect(expand).toContain("свободно после расширения");
+
+    const cleanup = formatRemoteCommandSummary({
+      command: "__devops_sudo journalctl --vacuum-time=7d && __devops_sudo apt-get clean && __devops_sudo find /tmp /var/tmp -delete",
+      summaryKind: "disk_cleanup_execute",
+      exitCode: 0,
+      output: "ROOT_FREE_GB_BEFORE=6\nROOT_FREE_GB_AFTER=9"
+    });
+    expect(cleanup).toContain("Безопасная очистка диска");
+    expect(cleanup).toContain("/tmp");
+    expect(cleanup).toContain("свободно после очистки");
   });
 
   it("does not fabricate GitLab preflight results when SSH connection failed", () => {

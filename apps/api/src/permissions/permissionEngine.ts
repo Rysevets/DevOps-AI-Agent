@@ -11,7 +11,7 @@ export class PermissionEngine {
   constructor(private readonly audit = new AuditLogger()) {}
 
   async authorizeShellCommand(request: ToolCallRequest, command: string): Promise<ToolCallResult & { allowed: boolean }> {
-    const classification = classifyCommand(command);
+    const classification = normalizeStructuredIntentClassification(request, command, classifyCommand(command));
     const policy = evaluatePolicy(classification.risk, command);
     const safeCommand = redactSecrets(command);
     const commandRunId = randomUUID();
@@ -144,4 +144,25 @@ export class PermissionEngine {
     ).catch(() => undefined);
     await this.audit.record({ userId, eventType: approved ? "approval.approved" : "approval.rejected", payload: { approvalId } });
   }
+}
+
+function normalizeStructuredIntentClassification(request: ToolCallRequest, command: string, classification: ReturnType<typeof classifyCommand>) {
+  const summaryKind = typeof request.input.summaryKind === "string" ? request.input.summaryKind : "";
+  if (!/^(gitlab|jenkins|nexus|sonarqube|docker_app)_(preflight|verify)$|^disk_remediation_analysis$/.test(summaryKind)) return classification;
+
+  const inspected = command.trim();
+  const hasMutation = /\b(?:apt|apt-get|yum|dnf|apk|brew)\s+install\b|\b(?:docker|docker_or_sudo)\s+compose\b[\s\S]*\b(?:up|down)\b|\b(?:rm|mkdir|touch|tee|chmod|chown|sed\s+-i|systemctl\s+(?:start|stop|restart|reload|enable|disable))\b/i.test(
+    inspected
+  );
+  if (hasMutation || classification.blocked) return classification;
+
+  return {
+    ...classification,
+    risk: "READ_ONLY" as const,
+    reason:
+      "Нужно подтверждение на удалённое подключение по SSH. Выполню только диагностические команды без изменения конфигурации. Сама SSH-сессия может оставить записи в системных журналах доступа.",
+    requiresApproval: true,
+    requiresStrongApproval: false,
+    blocked: false
+  };
 }

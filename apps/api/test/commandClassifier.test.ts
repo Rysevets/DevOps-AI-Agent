@@ -23,4 +23,24 @@ describe("command classification", () => {
     expect(result.requiresStrongApproval).toBe(true);
     expect(result.strongConfirmationPhrase).toBeTruthy();
   });
+
+  it("derives a clean confirmation phrase from wrapped service cleanup commands", () => {
+    const result = classifyCommand(
+      "read -r __DEVOPS_SUDO_PASSWORD\n__devops_sudo() { printf '%s\\n' \"$__DEVOPS_SUDO_PASSWORD\" | command sudo -S -p '' \"$@\"; }\ninstall_dir='/srv/nexus-e2e'\n__devops_sudo rm -rf -- \"$install_dir\""
+    );
+    expect(result.risk).toBe("DESTRUCTIVE");
+    expect(result.strongConfirmationPhrase).toBe("DELETE /srv/nexus-e2e");
+  });
+
+  it("classifies root LVM expansion as a state-changing write", () => {
+    const result = classifyCommand("__devops_sudo lvextend -r -l +100%FREE /dev/mapper/ubuntu--vg-ubuntu--lv");
+    expect(result.risk).toBe("WRITE");
+    expect(result.requiresApproval).toBe(true);
+  });
+
+  it("classifies safe disk cleanup patterns as approval-gated deletion/write", () => {
+    const result = classifyCommand("__devops_sudo journalctl --vacuum-time=7d && __devops_sudo apt-get clean && __devops_sudo find /tmp /var/tmp -xdev -mindepth 1 -mtime +7 -delete");
+    expect(["DELETE", "WRITE"]).toContain(result.risk);
+    expect(result.requiresApproval).toBe(true);
+  });
 });

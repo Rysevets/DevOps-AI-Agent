@@ -244,7 +244,7 @@ export class AgentCore {
     const isOperational =
       /(install|deploy|установ|разверн|подними|запусти|gitlab|гитлаб|docker\s+compose|docker-compose|production|prod|сервер|server|ssh)/i.test(message) ||
       /(docker\s+compose\s+up|kubectl\s+apply|terraform\s+apply|apt-get\s+install|mkdir|cat\s+>)/i.test(command);
-    if (/^(gitlab_|docker_app_)/.test(summaryKind)) return false;
+    if (/^(gitlab_|jenkins_|nexus_|sonarqube_|docker_app_|disk_)/.test(summaryKind)) return false;
     if (!isOperational) return false;
     if (hasRemoteContext && (intent.tool === "shell" || intent.tool === "docker" || intent.tool === "package_manager")) return true;
     if (intent.tool === "shell" && /(docker\s+compose\s+up|docker-compose\s+up)$/i.test(command.trim())) return true;
@@ -461,20 +461,50 @@ export class AgentCore {
     const projectScopedIntent = this.detectProjectScopedIntent(message, projectProfile, projectTarget, history);
     if (projectScopedIntent) return projectScopedIntent;
 
-    const sshIntent = this.detectSshIntent(message, projectProfile, projectTarget, history);
-    if (sshIntent) return sshIntent;
-
     const remoteGitLabRemoval = this.detectRemoteGitLabRemovalIntent(message, history, projectProfile, projectTarget);
     if (remoteGitLabRemoval) return remoteGitLabRemoval;
 
-    const remoteGitLabVerify = this.detectRemoteGitLabVerifyIntent(message, history, projectProfile, projectTarget);
-    if (remoteGitLabVerify) return remoteGitLabVerify;
+    const remoteJenkinsRemoval = this.detectRemoteJenkinsRemovalIntent(message, history, projectProfile, projectTarget);
+    if (remoteJenkinsRemoval) return remoteJenkinsRemoval;
+
+    const remoteNexusRemoval = this.detectRemoteNexusRemovalIntent(message, history, projectProfile, projectTarget);
+    if (remoteNexusRemoval) return remoteNexusRemoval;
+
+    const remoteSonarQubeRemoval = this.detectRemoteSonarQubeRemovalIntent(message, history, projectProfile, projectTarget);
+    if (remoteSonarQubeRemoval) return remoteSonarQubeRemoval;
 
     const remoteDockerGroup = this.detectRemoteDockerGroupIntent(message, history, projectProfile, projectTarget);
     if (remoteDockerGroup) return remoteDockerGroup;
 
     const remoteGitLabInstall = this.detectRemoteGitLabInstallIntent(message, history, projectProfile, projectTarget);
     if (remoteGitLabInstall) return remoteGitLabInstall;
+
+    const remoteJenkinsInstall = this.detectRemoteJenkinsInstallIntent(message, history, projectProfile, projectTarget);
+    if (remoteJenkinsInstall) return remoteJenkinsInstall;
+
+    const remoteNexusInstall = this.detectRemoteNexusInstallIntent(message, history, projectProfile, projectTarget);
+    if (remoteNexusInstall) return remoteNexusInstall;
+
+    const remoteSonarQubeInstall = this.detectRemoteSonarQubeInstallIntent(message, history, projectProfile, projectTarget);
+    if (remoteSonarQubeInstall) return remoteSonarQubeInstall;
+
+    const remoteDiskRemediation = this.detectRemoteDiskRemediationIntent(message, history, projectProfile, projectTarget);
+    if (remoteDiskRemediation) return remoteDiskRemediation;
+
+    const sshIntent = this.detectSshIntent(message, projectProfile, projectTarget, history);
+    if (sshIntent) return sshIntent;
+
+    const remoteGitLabVerify = this.detectRemoteGitLabVerifyIntent(message, history, projectProfile, projectTarget);
+    if (remoteGitLabVerify) return remoteGitLabVerify;
+
+    const remoteJenkinsVerify = this.detectRemoteJenkinsVerifyIntent(message, history, projectProfile, projectTarget);
+    if (remoteJenkinsVerify) return remoteJenkinsVerify;
+
+    const remoteNexusVerify = this.detectRemoteNexusVerifyIntent(message, history, projectProfile, projectTarget);
+    if (remoteNexusVerify) return remoteNexusVerify;
+
+    const remoteSonarQubeVerify = this.detectRemoteSonarQubeVerifyIntent(message, history, projectProfile, projectTarget);
+    if (remoteSonarQubeVerify) return remoteSonarQubeVerify;
 
     const remoteDockerAppDeploy = this.detectRemoteDockerAppDeployIntent(message, history, projectProfile, projectTarget);
     if (remoteDockerAppDeploy) return remoteDockerAppDeploy;
@@ -742,10 +772,16 @@ export class AgentCore {
     projectProfile: ProjectProfileRecord | null = null,
     projectTarget: ProjectTargetProfile | null = null
   ): Omit<ToolCallRequest, "sessionId" | "userId"> | null {
-    if (!/(gitlab|гитлаб)/i.test(message)) return null;
+    const preflight = gitLabPreflightState(history);
+    const isGitLabMessage = /(gitlab|гитлаб)/i.test(message);
+    const isDeployFollowup =
+      hasRecentGitLabContext(history) &&
+      preflight.readyForDeploy &&
+      /(продолжай|приступай|следующ|дальше|запускай|выполняй|выполни|подтверждаю|принимаю|go ahead|continue|next step)/i.test(message);
+    if (!isGitLabMessage && !isDeployFollowup) return null;
     if (this.isConceptualOrCapabilityQuestion(message)) return null;
-    if (/(проверь|verify|health|статус|логи|logs|работает|разв[её]рнут|есть|найди)/i.test(message) && !/(продолжай|установи|установить|разверни|развернуть|deploy|подними|создай)/i.test(message)) return null;
-    if (!/(установи|установить|установк[ауи]|install|разверни|развернуть|deploy|подними|создай.*директори|создай.*папк)/i.test(message)) return null;
+    if (/(проверь|verify|health|статус|логи|logs|работает|разв[её]рнут|есть|найди)/i.test(message) && !/(продолжай|установи|установить|разверни|развернуть|deploy|деплой|задеплой|подними|создай|приступай|следующ)/i.test(message)) return null;
+    if (!isDeployFollowup && !/(установи|установить|установк[ауи]|install|разверни|развернуть|deploy|деплой|задеплой|подними|создай.*директори|создай.*папк|приступай|следующ)/i.test(message)) return null;
     const host = extractSshTarget(message) ?? findRecentSshTarget(history) ?? preferredHost(projectTarget, projectProfile);
     if (!host) {
       return {
@@ -757,10 +793,23 @@ export class AgentCore {
         }
       };
     }
-    const installDir = extractInstallDirectory(message) ?? projectTarget?.installDir ?? projectProfile?.workspace_path ?? "/srv/gitlab";
+    const installDir = extractInstallDirectory(message) ?? findRecentInstallDirectory(history) ?? projectTarget?.installDir ?? projectProfile?.workspace_path ?? "/srv/gitlab";
     const externalUrl = /localhost|локалхост/i.test(message) ? "http://localhost:8080" : "http://localhost:8080";
-    const preflight = gitLabPreflightState(history);
     const explicitRiskOverride = /(понимаю\s+риск|несмотря\s+на|override|force|игнорируй\s+блокер|разрешаю\s+несмотря)/i.test(message);
+    if (preflight.blocked && isDeployFollowup && !explicitRiskOverride) {
+      return {
+        tool: "shell",
+        action: "run",
+        input: {
+          command: [
+            "printf '%s\\n' 'GitLab preflight currently blocks deployment.'",
+            "printf '%s\\n' 'Resolve the blocker first, or send an explicit override phrase such as: понимаю риск, игнорируй блокер и продолжай.'",
+            "printf '%s\\n' 'Most common blocker in this flow: not enough free disk for GitLab CE.'"
+          ].join("\n"),
+          cwd: process.cwd()
+        }
+      };
+    }
     if (!preflight.readyForDeploy || (preflight.blocked && !explicitRiskOverride)) {
       return {
         tool: "ssh",
@@ -812,7 +861,7 @@ export class AgentCore {
     if (!/(удали|удалить|remove|delete|снеси|очисти|полностью\s+удали)/i.test(message)) return null;
     const host = extractSshTarget(message) ?? findRecentSshTarget(history) ?? preferredHost(projectTarget, projectProfile);
     if (!host) return null;
-    const installDir = extractInstallDirectory(message) ?? projectTarget?.installDir ?? projectProfile?.workspace_path ?? "/srv/gitlab";
+    const installDir = extractInstallDirectory(message) ?? findRecentInstallDirectory(history) ?? projectTarget?.installDir ?? projectProfile?.workspace_path ?? "/srv/gitlab";
     return {
       tool: "ssh",
       action: "run_remote_command",
@@ -830,6 +879,404 @@ export class AgentCore {
         }
       }
     };
+  }
+
+  private detectRemoteJenkinsInstallIntent(
+    message: string,
+    history: { role: string; content: string }[],
+    projectProfile: ProjectProfileRecord | null = null,
+    projectTarget: ProjectTargetProfile | null = null
+  ): Omit<ToolCallRequest, "sessionId" | "userId"> | null {
+    const preflight = jenkinsPreflightState(history);
+    const isJenkinsMessage = /jenkins|дженкинс/i.test(message);
+    const isDeployFollowup =
+      hasRecentJenkinsContext(history) &&
+      preflight.readyForDeploy &&
+      /(продолжай|приступай|следующ|дальше|запускай|выполняй|выполни|подтверждаю|принимаю|go ahead|continue|next step)/i.test(message);
+    if (!isJenkinsMessage && !isDeployFollowup) return null;
+    if (this.isConceptualOrCapabilityQuestion(message)) return null;
+    if (/(проверь|verify|health|статус|логи|logs|работает|разв[её]рнут|есть|найди)/i.test(message) && !/(продолжай|установи|установить|разверни|развернуть|deploy|деплой|задеплой|подними|создай|приступай|следующ)/i.test(message)) return null;
+    if (!isDeployFollowup && !/(установи|установить|установк[ауи]|install|разверни|развернуть|deploy|деплой|задеплой|подними|создай.*директори|создай.*папк|приступай|следующ)/i.test(message)) return null;
+    const host = extractSshTarget(message) ?? findRecentSshTarget(history) ?? preferredHost(projectTarget, projectProfile);
+    if (!host) return null;
+    const installDir = extractInstallDirectory(message) ?? findRecentInstallDirectory(history) ?? "/srv/jenkins";
+    const explicitRiskOverride = /(понимаю\s+риск|несмотря\s+на|override|force|игнорируй\s+блокер|разрешаю\s+несмотря)/i.test(message);
+    if (!preflight.readyForDeploy || (preflight.blocked && !explicitRiskOverride)) {
+      return {
+        tool: "ssh",
+        action: "run_remote_command",
+        input: {
+          host,
+          command: buildJenkinsPreflightCommand(installDir),
+          summaryKind: "jenkins_preflight",
+          __approvalPreview: {
+            reason: [
+              "Нужно подтверждение на удалённую read-only preflight-проверку по SSH перед деплоем Jenkins.",
+              "Проверю Docker, Docker Compose, свободное место, занятые порты 8081/50000 и существующие Jenkins-контейнеры.",
+              "Запускать Jenkins или менять файлы на этом шаге не буду."
+            ].join(" "),
+            target: `${host}:${installDir}`
+          }
+        }
+      };
+    }
+    return {
+      tool: "ssh",
+      action: "run_remote_command",
+      input: {
+        host,
+        command: buildJenkinsComposeCommand(installDir),
+        summaryKind: "jenkins_deploy",
+        __approvalPreview: {
+          reason: [
+            `Нужно подтверждение на установку Jenkins LTS на сервере ${host}.`,
+            `Будет создана директория ${installDir}, docker-compose.yml и Jenkins home volume.`,
+            "Контейнер jenkins/jenkins:lts-jdk17 будет опубликован на http://localhost:8081 и agent port 50000.",
+            "Команда дождется HTTP readiness `/login`, покажет compose ps и последние логи.",
+            "Это DEPLOY-действие: оно создает файлы, скачивает/запускает контейнер и меняет runtime Docker."
+          ].join(" "),
+          target: `${host}:${installDir}`
+        }
+      }
+    };
+  }
+
+  private detectRemoteJenkinsRemovalIntent(
+    message: string,
+    history: { role: string; content: string }[],
+    projectProfile: ProjectProfileRecord | null = null,
+    projectTarget: ProjectTargetProfile | null = null
+  ): Omit<ToolCallRequest, "sessionId" | "userId"> | null {
+    if (!/jenkins|дженкинс/i.test(message)) return null;
+    if (!/(удали|удалить|remove|delete|снеси|очисти|полностью\s+удали)/i.test(message)) return null;
+    const host = extractSshTarget(message) ?? findRecentSshTarget(history) ?? preferredHost(projectTarget, projectProfile);
+    if (!host) return null;
+    const installDir = extractInstallDirectory(message) ?? findRecentInstallDirectory(history) ?? "/srv/jenkins";
+    return {
+      tool: "ssh",
+      action: "run_remote_command",
+      input: {
+        host,
+        command: buildJenkinsRemovalCommand(installDir),
+        summaryKind: "jenkins_removal",
+        __approvalPreview: {
+          reason: [
+            `Нужно усиленное подтверждение на удаление Jenkins на сервере ${host}.`,
+            `Будет остановлен compose-проект Jenkins, удалены Jenkins-контейнеры и удалена директория данных ${installDir}.`,
+            "Это DESTRUCTIVE-действие: данные Jenkins в указанной директории будут удалены."
+          ].join(" "),
+          target: `${host}:${installDir}`
+        }
+      }
+    };
+  }
+
+  private detectRemoteNexusInstallIntent(
+    message: string,
+    history: { role: string; content: string }[],
+    projectProfile: ProjectProfileRecord | null = null,
+    projectTarget: ProjectTargetProfile | null = null
+  ): Omit<ToolCallRequest, "sessionId" | "userId"> | null {
+    const preflight = nexusPreflightState(history);
+    const isNexusMessage = /nexus|нексус/i.test(message);
+    const isDeployFollowup =
+      hasRecentNexusContext(history) &&
+      preflight.readyForDeploy &&
+      /(продолжай|приступай|следующ|дальше|запускай|выполняй|выполни|подтверждаю|принимаю|go ahead|continue|next step)/i.test(message);
+    if (!isNexusMessage && !isDeployFollowup) return null;
+    if (this.isConceptualOrCapabilityQuestion(message)) return null;
+    if (/(проверь|verify|health|статус|логи|logs|работает|разв[её]рнут|есть|найди)/i.test(message) && !/(продолжай|установи|установить|разверни|развернуть|deploy|деплой|задеплой|подними|создай|приступай|следующ)/i.test(message)) return null;
+    if (!isDeployFollowup && !/(установи|установить|установк[ауи]|install|разверни|развернуть|deploy|деплой|задеплой|подними|создай.*директори|создай.*папк|приступай|следующ)/i.test(message)) return null;
+    const host = extractSshTarget(message) ?? findRecentSshTarget(history) ?? preferredHost(projectTarget, projectProfile);
+    if (!host) return null;
+    const installDir = extractInstallDirectory(message) ?? findRecentInstallDirectory(history) ?? "/srv/nexus";
+    const explicitRiskOverride = /(понимаю\s+риск|несмотря\s+на|override|force|игнорируй\s+блокер|разрешаю\s+несмотря)/i.test(message);
+    if (!preflight.readyForDeploy || (preflight.blocked && !explicitRiskOverride)) {
+      return {
+        tool: "ssh",
+        action: "run_remote_command",
+        input: {
+          host,
+          command: buildNexusPreflightCommand(installDir),
+          summaryKind: "nexus_preflight",
+          __approvalPreview: {
+            reason: [
+              "Нужно подтверждение на удалённую read-only preflight-проверку по SSH перед деплоем Nexus Repository.",
+              "Проверю Docker, Docker Compose, свободное место, порт 8082 и наличие существующих Nexus-контейнеров.",
+              "Запускать Nexus или менять файлы на этом шаге не буду."
+            ].join(" "),
+            target: `${host}:${installDir}`
+          }
+        }
+      };
+    }
+    return {
+      tool: "ssh",
+      action: "run_remote_command",
+      input: {
+        host,
+        command: buildNexusComposeCommand(installDir),
+        summaryKind: "nexus_deploy",
+        __approvalPreview: {
+          reason: [
+            `Нужно подтверждение на установку Nexus Repository на сервере ${host}.`,
+            `Будет создана директория ${installDir}, docker-compose.yml и volume для nexus-data.`,
+            "Контейнер будет опубликован на http://localhost:8082.",
+            "Команда дождется HTTP readiness `/`, покажет compose ps и последние логи.",
+            "Это DEPLOY-действие: оно создает файлы, скачивает/запускает контейнер и меняет runtime Docker."
+          ].join(" "),
+          target: `${host}:${installDir}`
+        }
+      }
+    };
+  }
+
+  private detectRemoteNexusRemovalIntent(
+    message: string,
+    history: { role: string; content: string }[],
+    projectProfile: ProjectProfileRecord | null = null,
+    projectTarget: ProjectTargetProfile | null = null
+  ): Omit<ToolCallRequest, "sessionId" | "userId"> | null {
+    if (!/nexus|нексус/i.test(message)) return null;
+    if (!/(удали|удалить|remove|delete|снеси|очисти|полностью\s+удали)/i.test(message)) return null;
+    const host = extractSshTarget(message) ?? findRecentSshTarget(history) ?? preferredHost(projectTarget, projectProfile);
+    if (!host) return null;
+    const installDir = extractInstallDirectory(message) ?? findRecentInstallDirectory(history) ?? "/srv/nexus";
+    return {
+      tool: "ssh",
+      action: "run_remote_command",
+      input: {
+        host,
+        command: buildNexusRemovalCommand(installDir),
+        summaryKind: "nexus_removal",
+        __approvalPreview: {
+          reason: [
+            `Нужно усиленное подтверждение на удаление Nexus Repository на сервере ${host}.`,
+            `Будет остановлен compose-проект Nexus, удалены контейнеры и директория данных ${installDir}.`,
+            "Это DESTRUCTIVE-действие: данные Nexus в указанной директории будут удалены."
+          ].join(" "),
+          target: `${host}:${installDir}`
+        }
+      }
+    };
+  }
+
+  private detectRemoteSonarQubeInstallIntent(
+    message: string,
+    history: { role: string; content: string }[],
+    projectProfile: ProjectProfileRecord | null = null,
+    projectTarget: ProjectTargetProfile | null = null
+  ): Omit<ToolCallRequest, "sessionId" | "userId"> | null {
+    const preflight = sonarqubePreflightState(history);
+    const isSonarMessage = /sonarqube|sonar[\s-]?qube|сонар(?:кьюб|куб)/i.test(message);
+    const isDeployFollowup =
+      hasRecentSonarQubeContext(history) &&
+      preflight.readyForDeploy &&
+      /(продолжай|приступай|следующ|дальше|запускай|выполняй|выполни|подтверждаю|принимаю|go ahead|continue|next step)/i.test(message);
+    if (!isSonarMessage && !isDeployFollowup) return null;
+    if (this.isConceptualOrCapabilityQuestion(message)) return null;
+    if (/(проверь|verify|health|статус|логи|logs|работает|разв[её]рнут|есть|найди)/i.test(message) && !/(продолжай|установи|установить|разверни|развернуть|deploy|деплой|задеплой|подними|создай|приступай|следующ)/i.test(message)) return null;
+    if (!isDeployFollowup && !/(установи|установить|установк[ауи]|install|разверни|развернуть|deploy|деплой|задеплой|подними|создай.*директори|создай.*папк|приступай|следующ)/i.test(message)) return null;
+    const host = extractSshTarget(message) ?? findRecentSshTarget(history) ?? preferredHost(projectTarget, projectProfile);
+    if (!host) return null;
+    const installDir = extractInstallDirectory(message) ?? findRecentInstallDirectory(history) ?? "/srv/sonarqube";
+    const explicitRiskOverride = /(понимаю\s+риск|несмотря\s+на|override|force|игнорируй\s+блокер|разрешаю\s+несмотря)/i.test(message);
+    if (!preflight.readyForDeploy || (preflight.blocked && !explicitRiskOverride)) {
+      return {
+        tool: "ssh",
+        action: "run_remote_command",
+        input: {
+          host,
+          command: buildSonarQubePreflightCommand(installDir),
+          summaryKind: "sonarqube_preflight",
+          __approvalPreview: {
+            reason: [
+              "Нужно подтверждение на удалённую read-only preflight-проверку по SSH перед деплоем SonarQube.",
+              "Проверю Docker, Docker Compose, свободное место, порт 9000 и системный параметр vm.max_map_count.",
+              "Запускать SonarQube или менять файлы на этом шаге не буду."
+            ].join(" "),
+            target: `${host}:${installDir}`
+          }
+        }
+      };
+    }
+    return {
+      tool: "ssh",
+      action: "run_remote_command",
+      input: {
+        host,
+        command: buildSonarQubeComposeCommand(installDir),
+        summaryKind: "sonarqube_deploy",
+        __approvalPreview: {
+          reason: [
+            `Нужно подтверждение на установку SonarQube на сервере ${host}.`,
+            `Будет создана директория ${installDir}, docker-compose.yml, volume для SonarQube и отдельный Postgres в compose-проекте.`,
+            "Команда установит `vm.max_map_count=262144`, дождется readiness `api/system/status`, покажет compose ps и последние логи.",
+            "Это DEPLOY-действие: оно меняет системный параметр ядра, создает файлы и запускает контейнеры."
+          ].join(" "),
+          target: `${host}:${installDir}`
+        }
+      }
+    };
+  }
+
+  private detectRemoteSonarQubeRemovalIntent(
+    message: string,
+    history: { role: string; content: string }[],
+    projectProfile: ProjectProfileRecord | null = null,
+    projectTarget: ProjectTargetProfile | null = null
+  ): Omit<ToolCallRequest, "sessionId" | "userId"> | null {
+    if (!/sonarqube|sonar[\s-]?qube|сонар(?:кьюб|куб)/i.test(message)) return null;
+    if (!/(удали|удалить|remove|delete|снеси|очисти|полностью\s+удали)/i.test(message)) return null;
+    const host = extractSshTarget(message) ?? findRecentSshTarget(history) ?? preferredHost(projectTarget, projectProfile);
+    if (!host) return null;
+    const installDir = extractInstallDirectory(message) ?? findRecentInstallDirectory(history) ?? "/srv/sonarqube";
+    return {
+      tool: "ssh",
+      action: "run_remote_command",
+      input: {
+        host,
+        command: buildSonarQubeRemovalCommand(installDir),
+        summaryKind: "sonarqube_removal",
+        __approvalPreview: {
+          reason: [
+            `Нужно усиленное подтверждение на удаление SonarQube на сервере ${host}.`,
+            `Будет остановлен compose-проект SonarQube, удалены контейнеры и директория данных ${installDir}.`,
+            "Это DESTRUCTIVE-действие: данные SonarQube и его Postgres в указанной директории будут удалены."
+          ].join(" "),
+          target: `${host}:${installDir}`
+        }
+      }
+    };
+  }
+
+  private detectRemoteDiskRemediationIntent(
+    message: string,
+    history: { role: string; content: string }[],
+    projectProfile: ProjectProfileRecord | null = null,
+    projectTarget: ProjectTargetProfile | null = null
+  ): Omit<ToolCallRequest, "sessionId" | "userId"> | null {
+    const host = extractSshTarget(message) ?? findRecentSshTarget(history) ?? preferredHost(projectTarget, projectProfile);
+    if (!host) return null;
+    if (this.isConceptualOrCapabilityQuestion(message)) return null;
+
+    const state = diskRemediationState(history);
+    const hasContext = hasRecentDiskRemediationContext(history);
+    const diskSubject = /(файлов(?:ую|ая|ой)?\s+систем|filesystem|диск|диска|мест[оа]|storage|root\s+(?:filesystem|fs|lv)|lvm|раздел|volume|том|tmp|cache|лог)/i.test(message);
+    const remediationVerb = /(проанализ|анализ|разбер|проверь|исправ|почини|реши|освобод|cleanup|clean up|удали|очист|расшир|увелич|extend|expand|delete|remove|fix)/i.test(message);
+    const genericFollowup = /(продолжай|приступай|следующ|дальше|запускай|выполняй|выполни|подтверждаю|принимаю|go ahead|continue|next step|давай)/i.test(message);
+    const explicitExpand = /(расшир|увелич|extend|expand|lvextend|root\s+(?:filesystem|fs|lv)|lvm|добавь\s+мест|увеличь\s+раздел)/i.test(message);
+    const explicitCleanup = /(очист|cleanup|clean up|удали|delete|remove|vacuum|cache|tmp|лог|files?\s+to\s+delete|файлы\s+к\s+удалению)/i.test(message);
+    const explicitRecommend = /(предлож|покажи|show|suggest|recommend|какие\s+файлы|что\s+удалить)/i.test(message);
+    const wantsAnalysis = (diskSubject && remediationVerb) || (diskSubject && explicitRecommend);
+    const actionableFollowup = hasContext && (genericFollowup || explicitExpand || explicitCleanup);
+
+    if (!wantsAnalysis && !actionableFollowup) return null;
+
+    if (!state.ready || wantsAnalysis) {
+      return {
+        tool: "ssh",
+        action: "run_remote_command",
+        input: {
+          host,
+          command: buildDiskRemediationAnalysisCommand(),
+          summaryKind: "disk_remediation_analysis",
+          __approvalPreview: {
+            reason: [
+              "Нужно подтверждение на удалённую read-only проверку файловой системы по SSH.",
+              "Проверю свободное место на `/`, структуру крупных каталогов, состояние root filesystem/LVM и безопасные кандидаты на очистку.",
+              "На этом шаге ничего удаляться и расширяться не будет: только диагностика и рекомендация следующего шага."
+            ].join(" "),
+            target: host
+          }
+        }
+      };
+    }
+
+    if (state.status === "BLOCK") {
+      return {
+        tool: "shell",
+        action: "run",
+        input: {
+          command: [
+            "printf '%s\\n' 'Disk remediation analysis is blocked until a human resolves the storage layout manually.'",
+            "printf '%s\\n' 'No safe automatic cleanup or root expansion path was confirmed from the last read-only analysis.'",
+            "printf '%s\\n' 'Check the last disk analysis summary for blockers such as: no LVM free extents, too little reclaimable cache/log/tmp data, or unsupported root layout.'"
+          ].join("\n"),
+          cwd: process.cwd()
+        }
+      };
+    }
+
+    if (state.status === "NO_ACTION") {
+      return {
+        tool: "shell",
+        action: "run",
+        input: {
+          command: [
+            "printf '%s\\n' 'Disk remediation analysis does not recommend an automatic change right now.'",
+            "printf '%s\\n' 'The last read-only run did not find a low-space condition severe enough for cleanup or root expansion.'"
+          ].join("\n"),
+          cwd: process.cwd()
+        }
+      };
+    }
+
+    if ((state.status === "EXPAND_ROOT" && !explicitCleanup) || explicitExpand) {
+      if (!state.rootLvPath) {
+        return {
+          tool: "shell",
+          action: "run",
+          input: {
+            command: [
+              "printf '%s\\n' 'Root expansion was recommended, but the last analysis did not capture a usable root logical volume path.'",
+              "printf '%s\\n' 'Repeat the read-only analysis before attempting lvextend.'"
+            ].join("\n"),
+            cwd: process.cwd()
+          }
+        };
+      }
+      return {
+        tool: "ssh",
+        action: "run_remote_command",
+        input: {
+          host,
+          command: buildDiskExpandRootCommand(state.rootLvPath),
+          summaryKind: "disk_expand_root",
+          __approvalPreview: {
+            reason: [
+              `Нужно подтверждение на расширение root filesystem на сервере ${host}.`,
+              `Команда выполнит \`lvextend -r -l +100%FREE ${state.rootLvPath}\`, то есть добавит всё свободное место VG в root logical volume и сразу расширит файловую систему.`,
+              "Это WRITE-действие: оно меняет разметку LVM и размер root filesystem."
+            ].join(" "),
+            target: `${host}:${state.rootLvPath}`
+          }
+        }
+      };
+    }
+
+    if (state.status === "CLEANUP_CANDIDATES" || explicitCleanup) {
+      return {
+        tool: "ssh",
+        action: "run_remote_command",
+        input: {
+          host,
+          command: buildDiskCleanupCommand(),
+          summaryKind: "disk_cleanup_execute",
+          __approvalPreview: {
+            reason: [
+              `Нужно подтверждение на безопасную очистку диска на сервере ${host}.`,
+              "Команда удалит старые journal logs, очистит APT cache и удалит старые файлы из `/tmp` и `/var/tmp`.",
+              "Docker images/volumes и пользовательские рабочие каталоги автоматически удаляться не будут.",
+              "Это DELETE/WRITE-действие: после него часть временных файлов и старых логов будет удалена."
+            ].join(" "),
+            target: `${host}:safe cleanup`
+          }
+        }
+      };
+    }
+
+    return null;
   }
 
   private detectRemoteDockerAppDeployIntent(
@@ -914,7 +1361,7 @@ export class AgentCore {
     if (!/(verify|health|здоров|готов|результат|статус|логи|logs|работает|проверь\s+(?:результат|статус|health|логи))/i.test(message)) return null;
     const host = extractSshTarget(message) ?? findRecentSshTarget(history) ?? preferredHost(projectTarget, projectProfile);
     if (!host) return null;
-    const installDir = extractInstallDirectory(message) ?? projectTarget?.installDir ?? projectProfile?.workspace_path ?? "/srv/gitlab";
+    const installDir = extractInstallDirectory(message) ?? findRecentInstallDirectory(history) ?? projectTarget?.installDir ?? projectProfile?.workspace_path ?? "/srv/gitlab";
     return {
       tool: "ssh",
       action: "run_remote_command",
@@ -926,6 +1373,99 @@ export class AgentCore {
           reason: [
             "Нужно подтверждение на удалённую read-only проверку GitLab по SSH.",
             "Проверю compose status, Docker health, HTTP readiness и последние логи без изменения конфигурации."
+          ].join(" "),
+          target: `${host}:${installDir}`
+        }
+      }
+    };
+  }
+
+  private detectRemoteJenkinsVerifyIntent(
+    message: string,
+    history: { role: string; content: string }[],
+    projectProfile: ProjectProfileRecord | null = null,
+    projectTarget: ProjectTargetProfile | null = null
+  ): Omit<ToolCallRequest, "sessionId" | "userId"> | null {
+    if (!/jenkins|дженкинс/i.test(message)) return null;
+    if (/по\s+результатам/i.test(message)) return null;
+    if (/(разв[её]рнут\s+ли|установлен\s+ли|есть\s+ли|найди)/i.test(message)) return null;
+    if (!/(verify|health|здоров|готов|результат|статус|логи|logs|работает|проверь\s+(?:результат|статус|health|логи))/i.test(message)) return null;
+    const host = extractSshTarget(message) ?? findRecentSshTarget(history) ?? preferredHost(projectTarget, projectProfile);
+    if (!host) return null;
+    const installDir = extractInstallDirectory(message) ?? findRecentInstallDirectory(history) ?? "/srv/jenkins";
+    return {
+      tool: "ssh",
+      action: "run_remote_command",
+      input: {
+        host,
+        command: buildJenkinsVerifyCommand(installDir),
+        summaryKind: "jenkins_verify",
+        __approvalPreview: {
+          reason: [
+            "Нужно подтверждение на удалённую read-only проверку Jenkins по SSH.",
+            "Проверю compose status, Docker state, HTTP readiness `/login` и последние логи без изменения конфигурации."
+          ].join(" "),
+          target: `${host}:${installDir}`
+        }
+      }
+    };
+  }
+
+  private detectRemoteNexusVerifyIntent(
+    message: string,
+    history: { role: string; content: string }[],
+    projectProfile: ProjectProfileRecord | null = null,
+    projectTarget: ProjectTargetProfile | null = null
+  ): Omit<ToolCallRequest, "sessionId" | "userId"> | null {
+    if (!/nexus|нексус/i.test(message)) return null;
+    if (/по\s+результатам/i.test(message)) return null;
+    if (/(разв[её]рнут\s+ли|установлен\s+ли|есть\s+ли|найди)/i.test(message)) return null;
+    if (!/(verify|health|здоров|готов|результат|статус|логи|logs|работает|проверь\s+(?:результат|статус|health|логи))/i.test(message)) return null;
+    const host = extractSshTarget(message) ?? findRecentSshTarget(history) ?? preferredHost(projectTarget, projectProfile);
+    if (!host) return null;
+    const installDir = extractInstallDirectory(message) ?? findRecentInstallDirectory(history) ?? "/srv/nexus";
+    return {
+      tool: "ssh",
+      action: "run_remote_command",
+      input: {
+        host,
+        command: buildNexusVerifyCommand(installDir),
+        summaryKind: "nexus_verify",
+        __approvalPreview: {
+          reason: [
+            "Нужно подтверждение на удалённую read-only проверку Nexus Repository по SSH.",
+            "Проверю compose status, Docker state, HTTP readiness и последние логи без изменения конфигурации."
+          ].join(" "),
+          target: `${host}:${installDir}`
+        }
+      }
+    };
+  }
+
+  private detectRemoteSonarQubeVerifyIntent(
+    message: string,
+    history: { role: string; content: string }[],
+    projectProfile: ProjectProfileRecord | null = null,
+    projectTarget: ProjectTargetProfile | null = null
+  ): Omit<ToolCallRequest, "sessionId" | "userId"> | null {
+    if (!/sonarqube|sonar[\s-]?qube|сонар(?:кьюб|куб)/i.test(message)) return null;
+    if (/по\s+результатам/i.test(message)) return null;
+    if (/(разв[её]рнут\s+ли|установлен\s+ли|есть\s+ли|найди)/i.test(message)) return null;
+    if (!/(verify|health|здоров|готов|результат|статус|логи|logs|работает|проверь\s+(?:результат|статус|health|логи))/i.test(message)) return null;
+    const host = extractSshTarget(message) ?? findRecentSshTarget(history) ?? preferredHost(projectTarget, projectProfile);
+    if (!host) return null;
+    const installDir = extractInstallDirectory(message) ?? findRecentInstallDirectory(history) ?? "/srv/sonarqube";
+    return {
+      tool: "ssh",
+      action: "run_remote_command",
+      input: {
+        host,
+        command: buildSonarQubeVerifyCommand(installDir),
+        summaryKind: "sonarqube_verify",
+        __approvalPreview: {
+          reason: [
+            "Нужно подтверждение на удалённую read-only проверку SonarQube по SSH.",
+            "Проверю compose status, Docker state, readiness `api/system/status` и последние логи без изменения конфигурации."
           ].join(" "),
           target: `${host}:${installDir}`
         }
@@ -1453,6 +1993,14 @@ function findRecentSshTarget(history: { role: string; content: string }[]) {
   return null;
 }
 
+function findRecentInstallDirectory(history: { role: string; content: string }[]) {
+  for (const item of [...history].reverse()) {
+    const installDir = extractInstallDirectory(item.content ?? "");
+    if (installDir) return installDir;
+  }
+  return null;
+}
+
 function intentFromCommand(command: string): Omit<ToolCallRequest, "sessionId" | "userId"> {
   const ssh = parseSshCommand(command);
   if (ssh) return { tool: "ssh", action: "run_remote_command", input: ssh };
@@ -1528,7 +2076,7 @@ function splitShell(value: string) {
 }
 
 function extractInstallDirectory(message: string) {
-  const explicit = message.match(/(\/(?:srv|opt|home|var)\/[a-zA-Z0-9._/-]*gitlab[a-zA-Z0-9._/-]*)/)?.[1];
+  const explicit = message.match(/(\/(?:srv|opt|home|var)\/[a-zA-Z0-9._/-]*(?:gitlab|jenkins|nexus|sonarqube|sonar)[a-zA-Z0-9._/-]*)/i)?.[1];
   return explicit?.replace(/[.,;:!?]+$/g, "").replace(/\/+$/, "");
 }
 
@@ -1751,9 +2299,9 @@ function buildDockerAppDeployCommand(input: { installDir: string; repoUrl: strin
 }
 
 function gitLabPreflightState(history: { role: string; content: string }[]) {
-  const text = history.map((item) => item.content).join("\n");
+  const text = history.filter((item) => item.role !== "user").map((item) => item.content).join("\n");
   const status = text.match(/GITLAB_PREFLIGHT_STATUS=(OK|WARN|BLOCK)/i)?.[1]?.toUpperCase();
-  const hasLegacyEvidence = /Docker установлен|Docker version|docker --version|Docker Compose установлен|docker compose version|свободн|доступно|GiB|GB/i.test(text);
+  const hasLegacyEvidence = /Docker установлен|Docker version|docker --version|Docker Compose установлен|docker compose version|GITLAB_DISK_AVAILABLE_GB|GITLAB_PREFLIGHT_STATUS/i.test(text);
   return {
     status: status ?? (hasLegacyEvidence ? "WARN" : null),
     readyForDeploy: status === "OK" || status === "WARN" || hasLegacyEvidence,
@@ -1763,6 +2311,173 @@ function gitLabPreflightState(history: { role: string; content: string }[]) {
 
 function hasGitLabDeployPreflightEvidence(history: { role: string; content: string }[]) {
   return gitLabPreflightState(history).readyForDeploy;
+}
+
+function hasRecentGitLabContext(history: { role: string; content: string }[]) {
+  return history.slice(-12).some((item) => /(gitlab|гитлаб|GITLAB_PREFLIGHT_STATUS|gitlab\/gitlab-ce)/i.test(item.content));
+}
+
+function jenkinsPreflightState(history: { role: string; content: string }[]) {
+  const text = history.filter((item) => item.role !== "user").map((item) => item.content).join("\n");
+  const status = text.match(/JENKINS_PREFLIGHT_STATUS=(OK|WARN|BLOCK)/i)?.[1]?.toUpperCase();
+  const hasLegacyEvidence = /Docker установлен|Docker version|docker compose version|JENKINS_DISK_AVAILABLE_GB|JENKINS_PREFLIGHT_STATUS/i.test(text);
+  return {
+    status: status ?? (hasLegacyEvidence ? "WARN" : null),
+    readyForDeploy: status === "OK" || status === "WARN" || hasLegacyEvidence,
+    blocked: status === "BLOCK"
+  };
+}
+
+function hasRecentJenkinsContext(history: { role: string; content: string }[]) {
+  return history.slice(-12).some((item) => /(jenkins|дженкинс|JENKINS_PREFLIGHT_STATUS|jenkins\/jenkins)/i.test(item.content));
+}
+
+function nexusPreflightState(history: { role: string; content: string }[]) {
+  const text = history.filter((item) => item.role !== "user").map((item) => item.content).join("\n");
+  const status = text.match(/NEXUS_PREFLIGHT_STATUS=(OK|WARN|BLOCK)/i)?.[1]?.toUpperCase();
+  const hasLegacyEvidence = /Docker установлен|Docker version|docker compose version|NEXUS_DISK_AVAILABLE_GB|NEXUS_PREFLIGHT_STATUS/i.test(text);
+  return {
+    status: status ?? (hasLegacyEvidence ? "WARN" : null),
+    readyForDeploy: status === "OK" || status === "WARN" || hasLegacyEvidence,
+    blocked: status === "BLOCK"
+  };
+}
+
+function hasRecentNexusContext(history: { role: string; content: string }[]) {
+  return history.slice(-12).some((item) => /(nexus|нексус|NEXUS_PREFLIGHT_STATUS|sonatype\/nexus3)/i.test(item.content));
+}
+
+function sonarqubePreflightState(history: { role: string; content: string }[]) {
+  const text = history.filter((item) => item.role !== "user").map((item) => item.content).join("\n");
+  const status = text.match(/SONARQUBE_PREFLIGHT_STATUS=(OK|WARN|BLOCK)/i)?.[1]?.toUpperCase();
+  const hasLegacyEvidence = /Docker установлен|Docker version|docker compose version|SONARQUBE_DISK_AVAILABLE_GB|SONARQUBE_VM_MAX_MAP_COUNT|SONARQUBE_PREFLIGHT_STATUS/i.test(text);
+  return {
+    status: status ?? (hasLegacyEvidence ? "WARN" : null),
+    readyForDeploy: status === "OK" || status === "WARN" || hasLegacyEvidence,
+    blocked: status === "BLOCK"
+  };
+}
+
+function hasRecentSonarQubeContext(history: { role: string; content: string }[]) {
+  return history.slice(-12).some((item) => /(sonarqube|sonar[\s-]?qube|сонар(?:кьюб|куб)|SONARQUBE_PREFLIGHT_STATUS|sonarqube:|api\/system\/status)/i.test(item.content));
+}
+
+function diskRemediationState(history: { role: string; content: string }[]) {
+  const text = history.filter((item) => item.role !== "user").map((item) => item.content).join("\n");
+  const status = text.match(/DISK_REMEDIATION_STATUS=(EXPAND_ROOT|CLEANUP_CANDIDATES|NO_ACTION|BLOCK)/i)?.[1]?.toUpperCase() ?? null;
+  const rootLvPath = text.match(/ROOT_LV_PATH=([^\n]+)/i)?.[1]?.trim() ?? null;
+  const rootFreeGb = Number(text.match(/ROOT_FREE_GB=(\d+)/i)?.[1] ?? Number.NaN);
+  const vgFreeGb = Number(text.match(/ROOT_VG_FREE_GB=(\d+)/i)?.[1] ?? Number.NaN);
+  const cleanupEstimateGb = Number(text.match(/CLEANUP_RECLAIM_ESTIMATE_GB=(\d+)/i)?.[1] ?? Number.NaN);
+  return {
+    status,
+    rootLvPath,
+    rootFreeGb: Number.isFinite(rootFreeGb) ? rootFreeGb : null,
+    vgFreeGb: Number.isFinite(vgFreeGb) ? vgFreeGb : null,
+    cleanupEstimateGb: Number.isFinite(cleanupEstimateGb) ? cleanupEstimateGb : null,
+    ready: Boolean(status)
+  };
+}
+
+function hasRecentDiskRemediationContext(history: { role: string; content: string }[]) {
+  return history
+    .slice(-12)
+    .some((item) => /(DISK_REMEDIATION_STATUS|ROOT_FREE_GB|ROOT_VG_FREE_GB|CLEANUP_RECLAIM_ESTIMATE_GB|файловой системы|filesystem|освобождение места)/i.test(item.content));
+}
+
+function buildDiskRemediationAnalysisCommand() {
+  return [
+    "set -e",
+    "to_gb_from_kb() { awk -v kb=\"$1\" 'BEGIN { printf \"%d\", (kb <= 0 ? 0 : kb / 1024 / 1024) }'; }",
+    "dir_kb() { if [ -e \"$1\" ]; then du -skx \"$1\" 2>/dev/null | awk 'NR==1 {print $1}'; else echo 0; fi; }",
+    "printf '%s\\n' '--- root filesystem ---'",
+    "df -h /",
+    "root_free_kb=$(df -Pk / | awk 'NR==2 {print $4}')",
+    "root_free_gb=$(to_gb_from_kb \"$root_free_kb\")",
+    "printf 'ROOT_FREE_GB=%s\\n' \"$root_free_gb\"",
+    "printf '%s\\n' '--- mounts ---'",
+    "findmnt -no SOURCE,FSTYPE,TARGET / 2>/dev/null || true",
+    "printf '%s\\n' '--- lsblk ---'",
+    "lsblk -o NAME,FSTYPE,SIZE,MOUNTPOINT 2>/dev/null || true",
+    "root_source=$(findmnt -no SOURCE / 2>/dev/null || true)",
+    "printf 'ROOT_SOURCE=%s\\n' \"$root_source\"",
+    "root_lv_path=",
+    "root_vg_name=",
+    "root_vg_free_gb=0",
+    "if command -v lvs >/dev/null 2>&1 && [ -n \"$root_source\" ] && lvs \"$root_source\" >/dev/null 2>&1; then",
+    "  root_lv_path=$(lvs --noheadings -o lv_path \"$root_source\" 2>/dev/null | awk 'NR==1 {gsub(/^ +| +$/, \"\"); print}')",
+    "  root_vg_name=$(lvs --noheadings -o vg_name \"$root_source\" 2>/dev/null | awk 'NR==1 {gsub(/^ +| +$/, \"\"); print}')",
+    "  if [ -n \"$root_vg_name\" ] && command -v vgs >/dev/null 2>&1; then",
+    "    root_vg_free_gb=$(vgs --noheadings --units g --nosuffix -o vg_free \"$root_vg_name\" 2>/dev/null | awk 'NR==1 {gsub(/^ +| +$/, \"\"); printf \"%d\", ($1 <= 0 ? 0 : $1)}')",
+    "  fi",
+    "fi",
+    "if [ -z \"$root_lv_path\" ] && printf '%s' \"$root_source\" | grep -Eq '^/dev/(mapper/|[a-zA-Z0-9_.-]+/)'; then root_lv_path=$root_source; fi",
+    "printf 'ROOT_LV_PATH=%s\\n' \"$root_lv_path\"",
+    "printf 'ROOT_VG_NAME=%s\\n' \"$root_vg_name\"",
+    "printf 'ROOT_VG_FREE_GB=%s\\n' \"$root_vg_free_gb\"",
+    "printf '%s\\n' '--- top directories / ---'",
+    "du -xhd1 / 2>/dev/null | sort -hr | head -20 || true",
+    "printf '%s\\n' '--- top directories /var ---'",
+    "du -xhd1 /var 2>/dev/null | sort -hr | head -20 || true",
+    "printf '%s\\n' '--- journal usage ---'",
+    "journalctl --disk-usage 2>/dev/null || true",
+    "journal_kb=$(dir_kb /var/log/journal)",
+    "apt_cache_kb=$(dir_kb /var/cache/apt/archives)",
+    "tmp_kb=$(dir_kb /tmp)",
+    "var_tmp_kb=$(dir_kb /var/tmp)",
+    "docker_kb=$(dir_kb /var/lib/docker)",
+    "printf 'CANDIDATE_JOURNAL_GB=%s\\n' \"$(to_gb_from_kb \"$journal_kb\")\"",
+    "printf 'CANDIDATE_APT_CACHE_GB=%s\\n' \"$(to_gb_from_kb \"$apt_cache_kb\")\"",
+    "printf 'CANDIDATE_TMP_GB=%s\\n' \"$(to_gb_from_kb \"$tmp_kb\")\"",
+    "printf 'CANDIDATE_VAR_TMP_GB=%s\\n' \"$(to_gb_from_kb \"$var_tmp_kb\")\"",
+    "printf 'CANDIDATE_DOCKER_GB=%s\\n' \"$(to_gb_from_kb \"$docker_kb\")\"",
+    "cleanup_kb=$((journal_kb + apt_cache_kb + tmp_kb + var_tmp_kb))",
+    "cleanup_gb=$(to_gb_from_kb \"$cleanup_kb\")",
+    "printf 'CLEANUP_RECLAIM_ESTIMATE_GB=%s\\n' \"$cleanup_gb\"",
+    "printf '%s\\n' 'CLEANUP_SAFE_TARGETS=/var/log/journal,/var/cache/apt/archives,/tmp,/var/tmp'",
+    "if command -v docker >/dev/null 2>&1; then",
+    "  printf '%s\\n' '--- docker disk usage ---'",
+    "  docker system df 2>/dev/null || sudo docker system df 2>/dev/null || true",
+    "fi",
+    "status=NO_ACTION",
+    "if [ \"$root_free_gb\" -lt 10 ] && [ \"$root_vg_free_gb\" -ge 5 ] 2>/dev/null && [ -n \"$root_lv_path\" ]; then",
+    "  status=EXPAND_ROOT",
+    "elif [ \"$cleanup_gb\" -ge 2 ] 2>/dev/null; then",
+    "  status=CLEANUP_CANDIDATES",
+    "elif [ \"$root_free_gb\" -lt 10 ] 2>/dev/null; then",
+    "  status=BLOCK",
+    "fi",
+    "printf 'DISK_REMEDIATION_STATUS=%s\\n' \"$status\""
+  ].join("\n");
+}
+
+function buildDiskExpandRootCommand(rootLvPath: string) {
+  return [
+    "set -e",
+    `root_lv_path=${shellQuote(rootLvPath)}`,
+    "root_free_before_kb=$(df -Pk / | awk 'NR==2 {print $4}')",
+    "printf 'ROOT_FREE_GB_BEFORE=%s\\n' \"$(awk -v kb=\"$root_free_before_kb\" 'BEGIN { printf \"%d\", kb / 1024 / 1024 }')\"",
+    "__devops_sudo lvextend -r -l +100%FREE \"$root_lv_path\"",
+    "root_free_after_kb=$(df -Pk / | awk 'NR==2 {print $4}')",
+    "printf 'ROOT_FREE_GB_AFTER=%s\\n' \"$(awk -v kb=\"$root_free_after_kb\" 'BEGIN { printf \"%d\", kb / 1024 / 1024 }')\"",
+    "lvs --noheadings -o lv_path,lv_size \"$root_lv_path\" 2>/dev/null || true",
+    "df -h /"
+  ].join("\n");
+}
+
+function buildDiskCleanupCommand() {
+  return [
+    "set -e",
+    "root_free_before_kb=$(df -Pk / | awk 'NR==2 {print $4}')",
+    "printf 'ROOT_FREE_GB_BEFORE=%s\\n' \"$(awk -v kb=\"$root_free_before_kb\" 'BEGIN { printf \"%d\", kb / 1024 / 1024 }')\"",
+    "__devops_sudo journalctl --vacuum-time=7d || true",
+    "__devops_sudo apt-get clean || true",
+    "__devops_sudo find /var/log -xdev -type f \\( -name '*.gz' -o -regex '.*/[^/]+\\.[0-9]+' \\) -print -delete 2>/dev/null || true",
+    "__devops_sudo find /tmp /var/tmp -xdev -mindepth 1 -mtime +7 -print -delete 2>/dev/null || true",
+    "root_free_after_kb=$(df -Pk / | awk 'NR==2 {print $4}')",
+    "printf 'ROOT_FREE_GB_AFTER=%s\\n' \"$(awk -v kb=\"$root_free_after_kb\" 'BEGIN { printf \"%d\", kb / 1024 / 1024 }')\"",
+    "df -h /"
+  ].join("\n");
 }
 
 function buildGitLabPreflightCommand(installDir: string) {
@@ -1778,8 +2493,10 @@ function buildGitLabPreflightCommand(installDir: string) {
     `df -h / "$install_dir" 2>/dev/null || df -h /`,
     "available_kb=$(df -Pk / | awk 'NR==2 {print $4}')",
     "available_gb=$((available_kb / 1024 / 1024))",
+    "printf 'GITLAB_DISK_REQUIRED_GB=20\\n'",
+    "printf 'GITLAB_DISK_RECOMMENDED_GB=40\\n'",
     "printf 'GITLAB_DISK_AVAILABLE_GB=%s\\n' \"$available_gb\"",
-    "if [ \"$available_gb\" -lt 10 ]; then status=BLOCK; elif [ \"$available_gb\" -lt 20 ] && [ \"$status\" = OK ]; then status=WARN; fi",
+    "if [ \"$available_gb\" -lt 20 ]; then status=BLOCK; elif [ \"$available_gb\" -lt 40 ] && [ \"$status\" = OK ]; then status=WARN; fi",
     "printf '%s\\n' '--- ports ---'",
     "ports=$(ss -tulpn 2>/dev/null | grep -E ':(80|443|8080|8443|2222)\\b' || true)",
     "printf '%s\\n' \"$ports\"",
@@ -1796,8 +2513,10 @@ function buildGitLabRemovalCommand(installDir: string) {
   return [
     "set -e",
     `install_dir=${shellQuote(installDir)}`,
-    'if [ -f "$install_dir/docker-compose.yml" ]; then docker compose -f "$install_dir/docker-compose.yml" --project-directory "$install_dir" -p gitlab down --remove-orphans || true; fi',
-    "docker ps -a --format '{{.ID}}\\t{{.Names}}\\t{{.Image}}' | grep -Ei 'gitlab|registry|gitlab-runner' | awk '{print $1}' | xargs -r docker rm -f",
+    "docker_or_sudo() { docker \"$@\" 2>/dev/null || sudo docker \"$@\"; }",
+    'if [ -f "$install_dir/docker-compose.yml" ]; then docker_or_sudo compose -f "$install_dir/docker-compose.yml" --project-directory "$install_dir" -p gitlab down --remove-orphans || true; fi',
+    "container_ids=$(docker_or_sudo ps -a --format '{{.ID}}\\t{{.Names}}\\t{{.Image}}' | grep -Ei 'gitlab|registry|gitlab-runner' | awk '{print $1}' || true)",
+    'if [ -n "$container_ids" ]; then docker_or_sudo rm -f $container_ids; fi',
     'sudo rm -rf -- "$install_dir"',
     'if [ -e "$install_dir" ]; then echo "GitLab directory still exists: $install_dir"; exit 1; fi',
     'echo "GitLab containers matching gitlab/registry/gitlab-runner were removed if present."',
@@ -1810,14 +2529,28 @@ function buildGitLabCeComposeCommand(installDir: string, externalUrl: string) {
   const prepareDirectory = needsPrivilegedDirectory
     ? [
         'sudo mkdir -p "$install_dir/config" "$install_dir/logs" "$install_dir/data"',
-        'sudo chown -R "$(id -u):$(id -g)" "$install_dir"'
+        'sudo chown root:root "$install_dir" "$install_dir/config" "$install_dir/logs" "$install_dir/data"'
       ]
     : ['mkdir -p "$install_dir/config" "$install_dir/logs" "$install_dir/data"'];
+  const composeWriter = needsPrivilegedDirectory
+    ? [
+        'compose_tmp=$(mktemp)',
+        'cat > "$compose_tmp" <<\'YAML\''
+      ]
+    : ['cat > "$install_dir/docker-compose.yml" <<\'YAML\''];
+  const composeInstall = needsPrivilegedDirectory
+    ? [
+        'sudo mv "$compose_tmp" "$install_dir/docker-compose.yml"',
+        'sudo chown root:root "$install_dir/docker-compose.yml"',
+        'sudo chmod 0644 "$install_dir/docker-compose.yml"'
+      ]
+    : [];
   return [
     "set -e",
     `install_dir=${shellQuote(installDir)}`,
+    "docker_or_sudo() { docker \"$@\" 2>/dev/null || sudo docker \"$@\"; }",
     ...prepareDirectory,
-    'cat > "$install_dir/docker-compose.yml" <<\'YAML\'',
+    ...composeWriter,
     "services:",
     "  gitlab:",
     "    image: gitlab/gitlab-ce:17.11.0-ce.0",
@@ -1828,6 +2561,11 @@ function buildGitLabCeComposeCommand(installDir: string, externalUrl: string) {
     "      GITLAB_OMNIBUS_CONFIG: |",
     `        external_url '${externalUrl}'`,
     "        gitlab_rails['gitlab_shell_ssh_port'] = 2222",
+    "        prometheus_monitoring['enable'] = false",
+    "        alertmanager['enable'] = false",
+    "        grafana['enable'] = false",
+    "        gitlab_kas['enable'] = false",
+    "        registry['enable'] = false",
     "    ports:",
     '      - "8080:80"',
     '      - "8443:443"',
@@ -1837,25 +2575,30 @@ function buildGitLabCeComposeCommand(installDir: string, externalUrl: string) {
     "      - ./logs:/var/log/gitlab",
     "      - ./data:/var/opt/gitlab",
     "YAML",
+    ...composeInstall,
     'sudo docker compose -f "$install_dir/docker-compose.yml" --project-directory "$install_dir" -p gitlab up -d',
-    'sudo docker compose -f "$install_dir/docker-compose.yml" --project-directory "$install_dir" -p gitlab ps',
+    'docker_or_sudo compose -f "$install_dir/docker-compose.yml" --project-directory "$install_dir" -p gitlab ps',
     "printf '%s\\n' '--- gitlab health wait ---'",
-    "deadline=$((SECONDS + 900))",
+    "printf 'GITLAB_HEALTH_WAIT_TIMEOUT_SECONDS=1800\\n'",
+    "deadline=$((SECONDS + 1800))",
     "while [ \"$SECONDS\" -lt \"$deadline\" ]; do",
-    "  health=$(sudo docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}no-healthcheck{{end}}' gitlab 2>/dev/null || echo missing)",
-    "  state=$(sudo docker inspect --format '{{.State.Status}}' gitlab 2>/dev/null || echo missing)",
+    "  health=$(docker_or_sudo inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}no-healthcheck{{end}}' gitlab 2>/dev/null || echo missing)",
+    "  state=$(docker_or_sudo inspect --format '{{.State.Status}}' gitlab 2>/dev/null || echo missing)",
     "  printf 'state=%s health=%s elapsed=%ss\\n' \"$state\" \"$health\" \"$SECONDS\"",
     "  if [ \"$health\" = healthy ]; then break; fi",
-    "  if [ \"$state\" = exited ] || [ \"$state\" = dead ] || [ \"$state\" = missing ]; then sudo docker logs --tail 120 gitlab || true; exit 1; fi",
+    "  if [ \"$state\" = exited ] || [ \"$state\" = dead ] || [ \"$state\" = missing ]; then docker_or_sudo logs --tail 120 gitlab || true; exit 1; fi",
     "  sleep 15",
     "done",
-    "final_health=$(sudo docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}no-healthcheck{{end}}' gitlab 2>/dev/null || echo missing)",
+    "final_health=$(docker_or_sudo inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}no-healthcheck{{end}}' gitlab 2>/dev/null || echo missing)",
     "[ \"$final_health\" = healthy ] && echo GITLAB_HEALTH_WAIT=OK || echo GITLAB_HEALTH_WAIT=TIMEOUT",
-    'sudo docker compose -f "$install_dir/docker-compose.yml" --project-directory "$install_dir" -p gitlab ps',
+    'docker_or_sudo compose -f "$install_dir/docker-compose.yml" --project-directory "$install_dir" -p gitlab ps',
     "printf '%s\\n' '--- gitlab http readiness ---'",
-    "curl -fsS --max-time 10 http://localhost:8080/users/sign_in >/dev/null && echo GITLAB_HTTP_READY=OK || echo GITLAB_HTTP_READY=NOT_READY",
+    "http_ready=NOT_READY",
+    "if curl -fsS --max-time 10 http://localhost:8080/users/sign_in >/dev/null; then http_ready=OK; fi",
+    "printf 'GITLAB_HTTP_READY=%s\\n' \"$http_ready\"",
     "printf '%s\\n' '--- gitlab logs tail ---'",
-    "sudo docker logs --tail 120 gitlab || true"
+    "docker_or_sudo logs --tail 120 gitlab || true",
+    "[ \"$final_health\" = healthy ] && [ \"$http_ready\" = OK ]"
   ].join("\n");
 }
 
@@ -1863,16 +2606,391 @@ function buildGitLabVerifyCommand(installDir: string) {
   return [
     "set -e",
     `install_dir=${shellQuote(installDir)}`,
+    "docker_or_sudo() { docker \"$@\" 2>/dev/null || sudo docker \"$@\"; }",
     "printf '%s\\n' '--- compose ps ---'",
-    'if [ -f "$install_dir/docker-compose.yml" ]; then docker compose -f "$install_dir/docker-compose.yml" --project-directory "$install_dir" -p gitlab ps; else echo "compose file not found: $install_dir/docker-compose.yml"; fi',
+    'if [ -f "$install_dir/docker-compose.yml" ]; then docker_or_sudo compose -f "$install_dir/docker-compose.yml" --project-directory "$install_dir" -p gitlab ps; else echo "compose file not found: $install_dir/docker-compose.yml"; fi',
     "printf '%s\\n' '--- docker ps ---'",
-    "docker ps -a --filter name=gitlab --format '{{.Names}}\\t{{.Image}}\\t{{.Status}}\\t{{.Ports}}' || true",
+    "docker_or_sudo ps -a --filter name=gitlab --format '{{.Names}}\\t{{.Image}}\\t{{.Status}}\\t{{.Ports}}' || true",
     "printf '%s\\n' '--- docker inspect ---'",
-    "docker inspect --format 'Status={{.State.Status}} Health={{if .State.Health}}{{.State.Health.Status}}{{else}}no-healthcheck{{end}} Restarting={{.State.Restarting}} OOMKilled={{.State.OOMKilled}} ExitCode={{.State.ExitCode}}' gitlab 2>/dev/null || true",
+    "docker_or_sudo inspect --format 'Status={{.State.Status}} Health={{if .State.Health}}{{.State.Health.Status}}{{else}}no-healthcheck{{end}} Restarting={{.State.Restarting}} OOMKilled={{.State.OOMKilled}} ExitCode={{.State.ExitCode}}' gitlab 2>/dev/null || true",
     "printf '%s\\n' '--- http readiness ---'",
     "curl -fsS --max-time 10 http://localhost:8080/users/sign_in >/dev/null && echo GITLAB_HTTP_READY=OK || echo GITLAB_HTTP_READY=NOT_READY",
     "printf '%s\\n' '--- logs tail ---'",
-    "docker logs --tail 160 gitlab 2>&1 || true"
+    "docker_or_sudo logs --tail 160 gitlab 2>&1 || true"
+  ].join("\n");
+}
+
+function buildJenkinsPreflightCommand(installDir: string) {
+  return [
+    "set -e",
+    `install_dir=${shellQuote(installDir)}`,
+    "status=OK",
+    "printf '%s\\n' '--- docker version ---'",
+    "if ! docker --version 2>&1; then status=BLOCK; fi",
+    "printf '%s\\n' '--- docker compose plugin ---'",
+    "if ! docker compose version 2>&1; then status=BLOCK; fi",
+    "printf '%s\\n' '--- disk ---'",
+    `df -h / "$install_dir" 2>/dev/null || df -h /`,
+    "available_kb=$(df -Pk / | awk 'NR==2 {print $4}')",
+    "available_gb=$((available_kb / 1024 / 1024))",
+    "printf 'JENKINS_DISK_REQUIRED_GB=8\\n'",
+    "printf 'JENKINS_DISK_RECOMMENDED_GB=20\\n'",
+    "printf 'JENKINS_DISK_AVAILABLE_GB=%s\\n' \"$available_gb\"",
+    "if [ \"$available_gb\" -lt 8 ]; then status=BLOCK; elif [ \"$available_gb\" -lt 20 ] && [ \"$status\" = OK ]; then status=WARN; fi",
+    "printf '%s\\n' '--- ports ---'",
+    "ports=$(ss -tulpn 2>/dev/null | grep -E ':(8081|50000)\\b' || true)",
+    "printf '%s\\n' \"$ports\"",
+    "if printf '%s\\n' \"$ports\" | grep -qE ':(8081|50000)\\b'; then status=BLOCK; fi",
+    "printf '%s\\n' '--- existing jenkins containers ---'",
+    "containers=$(docker ps -a --format '{{.Names}}\\t{{.Image}}\\t{{.Ports}}' 2>/dev/null | grep -Ei 'jenkins' || true)",
+    "printf '%s\\n' \"$containers\"",
+    "if [ -n \"$containers\" ] && [ \"$status\" = OK ]; then status=WARN; fi",
+    "printf 'JENKINS_PREFLIGHT_STATUS=%s\\n' \"$status\""
+  ].join("\n");
+}
+
+function buildJenkinsComposeCommand(installDir: string) {
+  const needsPrivilegedDirectory = /^\/(?:srv|opt|var)\b/.test(installDir);
+  const prepareDirectory = needsPrivilegedDirectory
+    ? [
+        'sudo mkdir -p "$install_dir/jenkins_home"',
+        'sudo chown -R 1000:1000 "$install_dir/jenkins_home"',
+        'sudo chown root:root "$install_dir"'
+      ]
+    : ['mkdir -p "$install_dir/jenkins_home"', 'chown -R 1000:1000 "$install_dir/jenkins_home" 2>/dev/null || true'];
+  const composeWriter = needsPrivilegedDirectory ? ['compose_tmp=$(mktemp)', 'cat > "$compose_tmp" <<\'YAML\''] : ['cat > "$install_dir/docker-compose.yml" <<\'YAML\''];
+  const composeInstall = needsPrivilegedDirectory
+    ? ['sudo mv "$compose_tmp" "$install_dir/docker-compose.yml"', 'sudo chown root:root "$install_dir/docker-compose.yml"', 'sudo chmod 0644 "$install_dir/docker-compose.yml"']
+    : [];
+  return [
+    "set -e",
+    `install_dir=${shellQuote(installDir)}`,
+    "docker_or_sudo() { docker \"$@\" 2>/dev/null || sudo docker \"$@\"; }",
+    ...prepareDirectory,
+    ...composeWriter,
+    "services:",
+    "  jenkins:",
+    "    image: jenkins/jenkins:lts-jdk17",
+    "    container_name: jenkins",
+    "    restart: unless-stopped",
+    "    ports:",
+    '      - "8081:8080"',
+    '      - "50000:50000"',
+    "    volumes:",
+    "      - ./jenkins_home:/var/jenkins_home",
+    "YAML",
+    ...composeInstall,
+    'docker_or_sudo compose -f "$install_dir/docker-compose.yml" --project-directory "$install_dir" -p jenkins up -d',
+    'docker_or_sudo compose -f "$install_dir/docker-compose.yml" --project-directory "$install_dir" -p jenkins ps',
+    "printf '%s\\n' '--- jenkins readiness wait ---'",
+    "printf 'JENKINS_READINESS_TIMEOUT_SECONDS=600\\n'",
+    "deadline=$((SECONDS + 600))",
+    "http_ready=NOT_READY",
+    "while [ \"$SECONDS\" -lt \"$deadline\" ]; do",
+    "  state=$(docker_or_sudo inspect --format '{{.State.Status}}' jenkins 2>/dev/null || echo missing)",
+    "  printf 'state=%s elapsed=%ss\\n' \"$state\" \"$SECONDS\"",
+    "  if curl -fsS --max-time 10 http://localhost:8081/login >/dev/null; then http_ready=OK; break; fi",
+    "  if [ \"$state\" = exited ] || [ \"$state\" = dead ] || [ \"$state\" = missing ]; then docker_or_sudo logs --tail 120 jenkins || true; exit 1; fi",
+    "  sleep 10",
+    "done",
+    "printf 'JENKINS_HTTP_READY=%s\\n' \"$http_ready\"",
+    'docker_or_sudo compose -f "$install_dir/docker-compose.yml" --project-directory "$install_dir" -p jenkins ps',
+    "printf '%s\\n' '--- jenkins logs tail ---'",
+    "docker_or_sudo logs --tail 120 jenkins 2>&1 | sed -E 's/[A-Za-z0-9]{24,}/[REDACTED]/g' || true",
+    "[ \"$http_ready\" = OK ]"
+  ].join("\n");
+}
+
+function buildJenkinsVerifyCommand(installDir: string) {
+  return [
+    "set -e",
+    `install_dir=${shellQuote(installDir)}`,
+    "docker_or_sudo() { docker \"$@\" 2>/dev/null || sudo docker \"$@\"; }",
+    "printf '%s\\n' '--- compose ps ---'",
+    'if [ -f "$install_dir/docker-compose.yml" ]; then docker_or_sudo compose -f "$install_dir/docker-compose.yml" --project-directory "$install_dir" -p jenkins ps; else echo "compose file not found: $install_dir/docker-compose.yml"; fi',
+    "printf '%s\\n' '--- docker inspect ---'",
+    "docker_or_sudo inspect --format 'Status={{.State.Status}} Restarting={{.State.Restarting}} OOMKilled={{.State.OOMKilled}} ExitCode={{.State.ExitCode}} Image={{.Config.Image}}' jenkins 2>/dev/null || true",
+    "printf '%s\\n' '--- http readiness ---'",
+    "curl -fsS --max-time 10 http://localhost:8081/login >/dev/null && echo JENKINS_HTTP_READY=OK || echo JENKINS_HTTP_READY=NOT_READY",
+    "printf '%s\\n' '--- logs tail ---'",
+    "docker_or_sudo logs --tail 160 jenkins 2>&1 | sed -E 's/[A-Za-z0-9]{24,}/[REDACTED]/g' || true"
+  ].join("\n");
+}
+
+function buildJenkinsRemovalCommand(installDir: string) {
+  return [
+    "set -e",
+    `install_dir=${shellQuote(installDir)}`,
+    "docker_or_sudo() { docker \"$@\" 2>/dev/null || sudo docker \"$@\"; }",
+    'if [ -f "$install_dir/docker-compose.yml" ]; then docker_or_sudo compose -f "$install_dir/docker-compose.yml" --project-directory "$install_dir" -p jenkins down --remove-orphans || true; fi',
+    "container_ids=$(docker_or_sudo ps -a --format '{{.ID}}\\t{{.Names}}\\t{{.Image}}' | grep -Ei 'jenkins' | awk '{print $1}' || true)",
+    'if [ -n "$container_ids" ]; then docker_or_sudo rm -f $container_ids; fi',
+    'sudo rm -rf -- "$install_dir"',
+    'if [ -e "$install_dir" ]; then echo "Jenkins directory still exists: $install_dir"; exit 1; fi',
+    'echo "Jenkins containers matching jenkins were removed if present."',
+    'echo "Jenkins directory removed: $install_dir"'
+  ].join("\n");
+}
+
+function buildNexusPreflightCommand(installDir: string) {
+  return [
+    "set -e",
+    `install_dir=${shellQuote(installDir)}`,
+    "status=OK",
+    "printf '%s\\n' '--- docker version ---'",
+    "if ! docker --version 2>&1; then status=BLOCK; fi",
+    "printf '%s\\n' '--- docker compose plugin ---'",
+    "if ! docker compose version 2>&1; then status=BLOCK; fi",
+    "printf '%s\\n' '--- disk ---'",
+    `df -h / "$install_dir" 2>/dev/null || df -h /`,
+    "available_kb=$(df -Pk / | awk 'NR==2 {print $4}')",
+    "available_gb=$((available_kb / 1024 / 1024))",
+    "printf 'NEXUS_DISK_REQUIRED_GB=6\\n'",
+    "printf 'NEXUS_DISK_RECOMMENDED_GB=12\\n'",
+    "printf 'NEXUS_DISK_AVAILABLE_GB=%s\\n' \"$available_gb\"",
+    "if [ \"$available_gb\" -lt 6 ]; then status=BLOCK; elif [ \"$available_gb\" -lt 12 ] && [ \"$status\" = OK ]; then status=WARN; fi",
+    "printf '%s\\n' '--- ports ---'",
+    "ports=$(ss -tulpn 2>/dev/null | grep -E ':(8082)\\b' || true)",
+    "printf '%s\\n' \"$ports\"",
+    "if printf '%s\\n' \"$ports\" | grep -qE ':(8082)\\b'; then status=BLOCK; fi",
+    "printf '%s\\n' '--- existing nexus containers ---'",
+    "containers=$(docker ps -a --format '{{.Names}}\\t{{.Image}}\\t{{.Ports}}' 2>/dev/null | grep -Ei 'nexus|sonatype/nexus3' || true)",
+    "printf '%s\\n' \"$containers\"",
+    "if [ -n \"$containers\" ] && [ \"$status\" = OK ]; then status=WARN; fi",
+    "printf 'NEXUS_PREFLIGHT_STATUS=%s\\n' \"$status\""
+  ].join("\n");
+}
+
+function buildNexusComposeCommand(installDir: string) {
+  const needsPrivilegedDirectory = /^\/(?:srv|opt|var)\b/.test(installDir);
+  const prepareDirectory = needsPrivilegedDirectory
+    ? [
+        'sudo mkdir -p "$install_dir/nexus-data"',
+        'sudo chown -R 200:200 "$install_dir/nexus-data"',
+        'sudo chown root:root "$install_dir"'
+      ]
+    : ['mkdir -p "$install_dir/nexus-data"', 'chown -R 200:200 "$install_dir/nexus-data" 2>/dev/null || true'];
+  const composeWriter = needsPrivilegedDirectory ? ['compose_tmp=$(mktemp)', 'cat > "$compose_tmp" <<\'YAML\''] : ['cat > "$install_dir/docker-compose.yml" <<\'YAML\''];
+  const composeInstall = needsPrivilegedDirectory
+    ? ['sudo mv "$compose_tmp" "$install_dir/docker-compose.yml"', 'sudo chown root:root "$install_dir/docker-compose.yml"', 'sudo chmod 0644 "$install_dir/docker-compose.yml"']
+    : [];
+  return [
+    "set -e",
+    `install_dir=${shellQuote(installDir)}`,
+    "docker_or_sudo() { docker \"$@\" 2>/dev/null || sudo docker \"$@\"; }",
+    ...prepareDirectory,
+    ...composeWriter,
+    "services:",
+    "  nexus:",
+    "    image: sonatype/nexus3:latest",
+    "    container_name: nexus",
+    "    restart: unless-stopped",
+    "    ports:",
+    '      - "8082:8081"',
+    "    volumes:",
+    "      - ./nexus-data:/nexus-data",
+    "YAML",
+    ...composeInstall,
+    'docker_or_sudo compose -f "$install_dir/docker-compose.yml" --project-directory "$install_dir" -p nexus up -d',
+    'docker_or_sudo compose -f "$install_dir/docker-compose.yml" --project-directory "$install_dir" -p nexus ps',
+    "printf '%s\\n' '--- nexus readiness wait ---'",
+    "printf 'NEXUS_READINESS_TIMEOUT_SECONDS=900\\n'",
+    "deadline=$((SECONDS + 900))",
+    "http_ready=NOT_READY",
+    "while [ \"$SECONDS\" -lt \"$deadline\" ]; do",
+    "  state=$(docker_or_sudo inspect --format '{{.State.Status}}' nexus 2>/dev/null || echo missing)",
+    "  printf 'state=%s elapsed=%ss\\n' \"$state\" \"$SECONDS\"",
+    "  if curl -fsS --max-time 10 http://localhost:8082/ >/dev/null; then http_ready=OK; break; fi",
+    "  if [ \"$state\" = exited ] || [ \"$state\" = dead ] || [ \"$state\" = missing ]; then docker_or_sudo logs --tail 120 nexus || true; exit 1; fi",
+    "  sleep 15",
+    "done",
+    "printf 'NEXUS_HTTP_READY=%s\\n' \"$http_ready\"",
+    'docker_or_sudo compose -f "$install_dir/docker-compose.yml" --project-directory "$install_dir" -p nexus ps',
+    "printf '%s\\n' '--- nexus logs tail ---'",
+    "docker_or_sudo logs --tail 120 nexus 2>&1 || true",
+    "[ \"$http_ready\" = OK ]"
+  ].join("\n");
+}
+
+function buildNexusVerifyCommand(installDir: string) {
+  return [
+    "set -e",
+    `install_dir=${shellQuote(installDir)}`,
+    "docker_or_sudo() { docker \"$@\" 2>/dev/null || sudo docker \"$@\"; }",
+    "printf '%s\\n' '--- compose ps ---'",
+    'if [ -f "$install_dir/docker-compose.yml" ]; then docker_or_sudo compose -f "$install_dir/docker-compose.yml" --project-directory "$install_dir" -p nexus ps; else echo "compose file not found: $install_dir/docker-compose.yml"; fi',
+    "printf '%s\\n' '--- docker inspect ---'",
+    "docker_or_sudo inspect --format 'Status={{.State.Status}} Restarting={{.State.Restarting}} OOMKilled={{.State.OOMKilled}} ExitCode={{.State.ExitCode}} Image={{.Config.Image}}' nexus 2>/dev/null || true",
+    "printf '%s\\n' '--- http readiness ---'",
+    "curl -fsS --max-time 10 http://localhost:8082/ >/dev/null && echo NEXUS_HTTP_READY=OK || echo NEXUS_HTTP_READY=NOT_READY",
+    "printf '%s\\n' '--- logs tail ---'",
+    "docker_or_sudo logs --tail 160 nexus 2>&1 || true"
+  ].join("\n");
+}
+
+function buildNexusRemovalCommand(installDir: string) {
+  return [
+    "set -e",
+    `install_dir=${shellQuote(installDir)}`,
+    "docker_or_sudo() { docker \"$@\" 2>/dev/null || sudo docker \"$@\"; }",
+    'if [ -f "$install_dir/docker-compose.yml" ]; then docker_or_sudo compose -f "$install_dir/docker-compose.yml" --project-directory "$install_dir" -p nexus down --remove-orphans || true; fi',
+    "container_ids=$(docker_or_sudo ps -a --format '{{.ID}}\\t{{.Names}}\\t{{.Image}}' | grep -Ei 'nexus|sonatype/nexus3' | awk '{print $1}' || true)",
+    'if [ -n "$container_ids" ]; then docker_or_sudo rm -f $container_ids; fi',
+    'sudo rm -rf -- "$install_dir"',
+    'if [ -e "$install_dir" ]; then echo "Nexus directory still exists: $install_dir"; exit 1; fi',
+    'echo "Nexus containers matching nexus were removed if present."',
+    'echo "Nexus directory removed: $install_dir"'
+  ].join("\n");
+}
+
+function buildSonarQubePreflightCommand(installDir: string) {
+  return [
+    "set -e",
+    `install_dir=${shellQuote(installDir)}`,
+    "status=OK",
+    "printf '%s\\n' '--- docker version ---'",
+    "if ! docker --version 2>&1; then status=BLOCK; fi",
+    "printf '%s\\n' '--- docker compose plugin ---'",
+    "if ! docker compose version 2>&1; then status=BLOCK; fi",
+    "printf '%s\\n' '--- disk ---'",
+    `df -h / "$install_dir" 2>/dev/null || df -h /`,
+    "available_kb=$(df -Pk / | awk 'NR==2 {print $4}')",
+    "available_gb=$((available_kb / 1024 / 1024))",
+    "printf 'SONARQUBE_DISK_REQUIRED_GB=8\\n'",
+    "printf 'SONARQUBE_DISK_RECOMMENDED_GB=16\\n'",
+    "printf 'SONARQUBE_DISK_AVAILABLE_GB=%s\\n' \"$available_gb\"",
+    "if [ \"$available_gb\" -lt 8 ]; then status=BLOCK; elif [ \"$available_gb\" -lt 16 ] && [ \"$status\" = OK ]; then status=WARN; fi",
+    "printf '%s\\n' '--- ports ---'",
+    "ports=$(ss -tulpn 2>/dev/null | grep -E ':(9000)\\b' || true)",
+    "printf '%s\\n' \"$ports\"",
+    "if printf '%s\\n' \"$ports\" | grep -qE ':(9000)\\b'; then status=BLOCK; fi",
+    "printf '%s\\n' '--- vm.max_map_count ---'",
+    "vm_max=$(sysctl -n vm.max_map_count 2>/dev/null || echo unknown)",
+    "printf 'SONARQUBE_VM_MAX_MAP_COUNT=%s\\n' \"$vm_max\"",
+    "if [ \"$vm_max\" != unknown ] && [ \"$vm_max\" -lt 262144 ] 2>/dev/null; then status=WARN; fi",
+    "printf '%s\\n' '--- existing sonarqube containers ---'",
+    "containers=$(docker ps -a --format '{{.Names}}\\t{{.Image}}\\t{{.Ports}}' 2>/dev/null | grep -Ei 'sonarqube|postgres.*sonar|sonar-db' || true)",
+    "printf '%s\\n' \"$containers\"",
+    "if [ -n \"$containers\" ] && [ \"$status\" = OK ]; then status=WARN; fi",
+    "printf 'SONARQUBE_PREFLIGHT_STATUS=%s\\n' \"$status\""
+  ].join("\n");
+}
+
+function buildSonarQubeComposeCommand(installDir: string) {
+  const needsPrivilegedDirectory = /^\/(?:srv|opt|var)\b/.test(installDir);
+  const prepareDirectory = needsPrivilegedDirectory
+    ? [
+        'sudo mkdir -p "$install_dir/sonarqube_data" "$install_dir/sonarqube_logs" "$install_dir/sonarqube_extensions" "$install_dir/postgresql"',
+        'sudo chown -R 999:999 "$install_dir/postgresql"',
+        'sudo chown -R 1000:1000 "$install_dir/sonarqube_data" "$install_dir/sonarqube_logs" "$install_dir/sonarqube_extensions" 2>/dev/null || true',
+        'sudo chown root:root "$install_dir"'
+      ]
+    : [
+        'mkdir -p "$install_dir/sonarqube_data" "$install_dir/sonarqube_logs" "$install_dir/sonarqube_extensions" "$install_dir/postgresql"',
+        'chown -R 999:999 "$install_dir/postgresql" 2>/dev/null || true',
+        'chown -R 1000:1000 "$install_dir/sonarqube_data" "$install_dir/sonarqube_logs" "$install_dir/sonarqube_extensions" 2>/dev/null || true'
+      ];
+  const composeWriter = needsPrivilegedDirectory ? ['compose_tmp=$(mktemp)', 'cat > "$compose_tmp" <<\'YAML\''] : ['cat > "$install_dir/docker-compose.yml" <<\'YAML\''];
+  const composeInstall = needsPrivilegedDirectory
+    ? ['sudo mv "$compose_tmp" "$install_dir/docker-compose.yml"', 'sudo chown root:root "$install_dir/docker-compose.yml"', 'sudo chmod 0644 "$install_dir/docker-compose.yml"']
+    : [];
+  return [
+    "set -e",
+    `install_dir=${shellQuote(installDir)}`,
+    "docker_or_sudo() { docker \"$@\" 2>/dev/null || sudo docker \"$@\"; }",
+    ...prepareDirectory,
+    "original_vm_max=$(sysctl -n vm.max_map_count 2>/dev/null || echo unknown)",
+    "printf '%s\\n' \"$original_vm_max\" | __devops_sudo tee \"$install_dir/.vm_max_map_count.before\" >/dev/null",
+    "__devops_sudo sysctl -w vm.max_map_count=262144 >/dev/null",
+    ...composeWriter,
+    "services:",
+    "  db:",
+    "    image: postgres:15",
+    "    container_name: sonar-db",
+    "    restart: unless-stopped",
+    "    environment:",
+    "      POSTGRES_USER: sonar",
+    "      POSTGRES_PASSWORD: sonar",
+    "      POSTGRES_DB: sonarqube",
+    "    volumes:",
+    "      - ./postgresql:/var/lib/postgresql/data",
+    "    healthcheck:",
+    "      test: [\"CMD-SHELL\", \"pg_isready -U sonar -d sonarqube\"]",
+    "      interval: 10s",
+    "      timeout: 5s",
+    "      retries: 12",
+    "  sonarqube:",
+    "    image: sonarqube:lts-community",
+    "    container_name: sonarqube",
+    "    restart: unless-stopped",
+    "    depends_on:",
+    "      db:",
+    "        condition: service_healthy",
+    "    ports:",
+    '      - "9000:9000"',
+    "    environment:",
+    "      SONAR_JDBC_URL: jdbc:postgresql://db:5432/sonarqube",
+    "      SONAR_JDBC_USERNAME: sonar",
+    "      SONAR_JDBC_PASSWORD: sonar",
+    "    volumes:",
+    "      - ./sonarqube_data:/opt/sonarqube/data",
+    "      - ./sonarqube_logs:/opt/sonarqube/logs",
+    "      - ./sonarqube_extensions:/opt/sonarqube/extensions",
+    "YAML",
+    ...composeInstall,
+    'docker_or_sudo compose -f "$install_dir/docker-compose.yml" --project-directory "$install_dir" -p sonarqube up -d',
+    'docker_or_sudo compose -f "$install_dir/docker-compose.yml" --project-directory "$install_dir" -p sonarqube ps',
+    "printf '%s\\n' '--- sonarqube readiness wait ---'",
+    "printf 'SONARQUBE_READINESS_TIMEOUT_SECONDS=900\\n'",
+    "deadline=$((SECONDS + 900))",
+    "http_ready=NOT_READY",
+    "while [ \"$SECONDS\" -lt \"$deadline\" ]; do",
+    "  state=$(docker_or_sudo inspect --format '{{.State.Status}}' sonarqube 2>/dev/null || echo missing)",
+    "  printf 'state=%s elapsed=%ss\\n' \"$state\" \"$SECONDS\"",
+    "  if curl -fsS --max-time 10 http://localhost:9000/api/system/status | grep -q 'UP\\|STARTING\\|DB_MIGRATION_NEEDED\\|DB_MIGRATION_RUNNING'; then http_ready=OK; fi",
+    "  if [ \"$http_ready\" = OK ] && curl -fsS --max-time 10 http://localhost:9000/api/system/status | grep -q 'UP'; then break; fi",
+    "  if [ \"$state\" = exited ] || [ \"$state\" = dead ] || [ \"$state\" = missing ]; then docker_or_sudo logs --tail 160 sonarqube || true; exit 1; fi",
+    "  sleep 15",
+    "done",
+    "printf 'SONARQUBE_HTTP_READY=%s\\n' \"$http_ready\"",
+    'docker_or_sudo compose -f "$install_dir/docker-compose.yml" --project-directory "$install_dir" -p sonarqube ps',
+    "printf '%s\\n' '--- sonarqube logs tail ---'",
+    "docker_or_sudo logs --tail 160 sonarqube 2>&1 || true",
+    "printf '%s\\n' '--- sonarqube db logs tail ---'",
+    "docker_or_sudo logs --tail 120 sonar-db 2>&1 || true",
+    "curl -fsS --max-time 10 http://localhost:9000/api/system/status | grep -q 'UP'"
+  ].join("\n");
+}
+
+function buildSonarQubeVerifyCommand(installDir: string) {
+  return [
+    "set -e",
+    `install_dir=${shellQuote(installDir)}`,
+    "docker_or_sudo() { docker \"$@\" 2>/dev/null || sudo docker \"$@\"; }",
+    "printf '%s\\n' '--- compose ps ---'",
+    'if [ -f "$install_dir/docker-compose.yml" ]; then docker_or_sudo compose -f "$install_dir/docker-compose.yml" --project-directory "$install_dir" -p sonarqube ps; else echo "compose file not found: $install_dir/docker-compose.yml"; fi',
+    "printf '%s\\n' '--- docker inspect ---'",
+    "docker_or_sudo inspect --format 'Status={{.State.Status}} Restarting={{.State.Restarting}} OOMKilled={{.State.OOMKilled}} ExitCode={{.State.ExitCode}} Image={{.Config.Image}}' sonarqube 2>/dev/null || true",
+    "printf '%s\\n' '--- readiness ---'",
+    "curl -fsS --max-time 10 http://localhost:9000/api/system/status && echo && echo SONARQUBE_HTTP_READY=OK || echo SONARQUBE_HTTP_READY=NOT_READY",
+    "printf '%s\\n' '--- logs tail ---'",
+    "docker_or_sudo logs --tail 160 sonarqube 2>&1 || true"
+  ].join("\n");
+}
+
+function buildSonarQubeRemovalCommand(installDir: string) {
+  return [
+    "set -e",
+    `install_dir=${shellQuote(installDir)}`,
+    "docker_or_sudo() { docker \"$@\" 2>/dev/null || sudo docker \"$@\"; }",
+    'if [ -f "$install_dir/docker-compose.yml" ]; then docker_or_sudo compose -f "$install_dir/docker-compose.yml" --project-directory "$install_dir" -p sonarqube down --remove-orphans || true; fi',
+    "container_ids=$(docker_or_sudo ps -a --format '{{.ID}}\\t{{.Names}}\\t{{.Image}}' | grep -Ei 'sonarqube|sonar-db|postgres:15' | awk '{print $1}' || true)",
+    'if [ -n "$container_ids" ]; then docker_or_sudo rm -f $container_ids; fi',
+    'if [ -f "$install_dir/.vm_max_map_count.before" ]; then original_vm_max=$(cat "$install_dir/.vm_max_map_count.before" 2>/dev/null || echo ""); if [ -n "$original_vm_max" ] && [ "$original_vm_max" != "unknown" ]; then __devops_sudo sysctl -w vm.max_map_count="$original_vm_max" >/dev/null || true; fi; fi',
+    'sudo rm -rf -- "$install_dir"',
+    'if [ -e "$install_dir" ]; then echo "SonarQube directory still exists: $install_dir"; exit 1; fi',
+    'echo "SonarQube containers matching sonarqube/sonar-db were removed if present."',
+    'echo "SonarQube directory removed: $install_dir"'
   ].join("\n");
 }
 
@@ -1918,12 +3036,13 @@ function buildGitLabRollbackPlanCommand(installDir: string) {
   return [
     "set -e",
     `install_dir=${shellQuote(installDir)}`,
+    "docker_or_sudo() { docker \"$@\" 2>/dev/null || sudo docker \"$@\"; }",
     "printf '%s\\n' '--- compose ps ---'",
-    'if [ -f "$install_dir/docker-compose.yml" ]; then docker compose -f "$install_dir/docker-compose.yml" --project-directory "$install_dir" -p gitlab ps; else echo "compose file not found: $install_dir/docker-compose.yml"; fi',
+    'if [ -f "$install_dir/docker-compose.yml" ]; then docker_or_sudo compose -f "$install_dir/docker-compose.yml" --project-directory "$install_dir" -p gitlab ps; else echo "compose file not found: $install_dir/docker-compose.yml"; fi',
     "printf '%s\\n' '--- docker inspect ---'",
-    "docker inspect --format 'Status={{.State.Status}} Health={{if .State.Health}}{{.State.Health.Status}}{{else}}no-healthcheck{{end}} Image={{.Config.Image}}' gitlab 2>/dev/null || true",
+    "docker_or_sudo inspect --format 'Status={{.State.Status}} Health={{if .State.Health}}{{.State.Health.Status}}{{else}}no-healthcheck{{end}} Image={{.Config.Image}}' gitlab 2>/dev/null || true",
     "printf '%s\\n' '--- docker images ---'",
-    "docker images --format '{{.Repository}}:{{.Tag}}\\t{{.ID}}\\t{{.CreatedSince}}' 2>/dev/null | grep -i 'gitlab/gitlab-ce' || true",
+    "docker_or_sudo images --format '{{.Repository}}:{{.Tag}}\\t{{.ID}}\\t{{.CreatedSince}}' 2>/dev/null | grep -i 'gitlab/gitlab-ce' || true",
     "printf '%s\\n' '--- data dir ---'",
     'if [ -d "$install_dir" ]; then ls -lah "$install_dir"; else echo "install dir not found"; fi',
     "printf '%s\\n' 'GITLAB_ROLLBACK_PLAN_READY=YES'"
@@ -1934,10 +3053,11 @@ function buildGitLabPostDeployAuditCommand(installDir: string) {
   return [
     "set -e",
     `install_dir=${shellQuote(installDir)}`,
+    "docker_or_sudo() { docker \"$@\" 2>/dev/null || sudo docker \"$@\"; }",
     "printf '%s\\n' '--- compose ps ---'",
-    'if [ -f "$install_dir/docker-compose.yml" ]; then docker compose -f "$install_dir/docker-compose.yml" --project-directory "$install_dir" -p gitlab ps; else echo "compose file not found: $install_dir/docker-compose.yml"; fi',
+    'if [ -f "$install_dir/docker-compose.yml" ]; then docker_or_sudo compose -f "$install_dir/docker-compose.yml" --project-directory "$install_dir" -p gitlab ps; else echo "compose file not found: $install_dir/docker-compose.yml"; fi',
     "printf '%s\\n' '--- docker inspect ---'",
-    "docker inspect --format 'Status={{.State.Status}} Health={{if .State.Health}}{{.State.Health.Status}}{{else}}no-healthcheck{{end}} Restarting={{.State.Restarting}} OOMKilled={{.State.OOMKilled}} ExitCode={{.State.ExitCode}}' gitlab 2>/dev/null || true",
+    "docker_or_sudo inspect --format 'Status={{.State.Status}} Health={{if .State.Health}}{{.State.Health.Status}}{{else}}no-healthcheck{{end}} Restarting={{.State.Restarting}} OOMKilled={{.State.OOMKilled}} ExitCode={{.State.ExitCode}}' gitlab 2>/dev/null || true",
     "printf '%s\\n' '--- http readiness ---'",
     "curl -fsS --max-time 10 http://localhost:8080/users/sign_in >/dev/null && echo GITLAB_HTTP_READY=OK || echo GITLAB_HTTP_READY=NOT_READY",
     "printf '%s\\n' '--- failed units ---'",
@@ -1945,7 +3065,7 @@ function buildGitLabPostDeployAuditCommand(installDir: string) {
     "printf '%s\\n' '--- journal errors ---'",
     "journalctl -p err --since '24 hours ago' --no-pager 2>/dev/null | tail -120 || true",
     "printf '%s\\n' '--- logs tail ---'",
-    "docker logs --tail 160 gitlab 2>&1 || true",
+    "docker_or_sudo logs --tail 160 gitlab 2>&1 || true",
     "printf '%s\\n' 'GITLAB_POST_DEPLOY_AUDIT_READY=YES'"
   ].join("\n");
 }

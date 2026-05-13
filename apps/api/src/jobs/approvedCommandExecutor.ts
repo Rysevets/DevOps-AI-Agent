@@ -194,7 +194,7 @@ export function executionTimeoutMs(payload: { tool?: string; action?: string; co
   const explicit = Number(payload.input?.timeoutMs);
   if (Number.isFinite(explicit) && explicit > 0) return Math.min(explicit, 30 * 60 * 1000);
   const command = String(payload.command ?? payload.input?.command ?? "");
-  if (payload.tool === "ssh" && /gitlab\/gitlab-ce|docker\s+compose\s+-f[\s\S]+\bup\b/.test(command)) return 15 * 60 * 1000;
+  if (payload.tool === "ssh" && /gitlab\/gitlab-ce|JENKINS_READINESS|jenkins\/jenkins|NEXUS_READINESS|sonatype\/nexus3|SONARQUBE_READINESS|sonarqube:lts-community|(?:docker|docker_or_sudo)\s+compose\s+-f[\s\S]+\bup\b/.test(command)) return 30 * 60 * 1000;
   if (payload.tool === "ssh") return 5 * 60 * 1000;
   return 2 * 60 * 1000;
 }
@@ -202,7 +202,7 @@ export function executionTimeoutMs(payload: { tool?: string; action?: string; co
 export function shouldRunAsync(payload: { tool?: string; action?: string; command?: string; input?: Record<string, unknown> }, timeoutMs: number) {
   const command = String(payload.command ?? payload.input?.command ?? "");
   if (timeoutMs > 2 * 60 * 1000) return true;
-  return payload.tool === "ssh" && /gitlab\/gitlab-ce|docker\s+compose\s+-f[\s\S]+\bup\b|apt-get\s+install|dnf\s+install|yum\s+install/.test(command);
+  return payload.tool === "ssh" && /gitlab\/gitlab-ce|JENKINS_READINESS|jenkins\/jenkins|NEXUS_READINESS|sonatype\/nexus3|SONARQUBE_READINESS|sonarqube:lts-community|(?:docker|docker_or_sudo)\s+compose\s+-f[\s\S]+\bup\b|apt-get\s+install|dnf\s+install|yum\s+install/.test(command);
 }
 
 async function prepareApprovedCommand(job: ApprovedCommandJob) {

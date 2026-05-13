@@ -316,7 +316,7 @@ export async function agentRoutes(app: FastifyInstance) {
       password: z.string().min(1)
     }).parse(request.body);
     if (!serverSecretStoreConfigured()) {
-      return reply.code(503).send({ ok: false, sshTarget: body.sshTarget, sudoPasswordConfigured: false, error: "Secret store is not configured. Set AUDIT_SECRET_SALT or LOCAL_AUTH_TOKEN." });
+      return reply.code(503).send({ ok: false, sshTarget: body.sshTarget, sudoPasswordConfigured: false, error: "Secret store is not configured. Set SERVER_SECRET_KEY, AUDIT_SECRET_SALT, or LOCAL_AUTH_TOKEN." });
     }
     return saveSudoPasswordSecret(body);
   });

@@ -18,6 +18,21 @@ export function formatRemoteCommandSummary(input: { output: string; error?: stri
   if (kind === "gitlab_verify") return gitlabVerify(text, input.host, input.exitCode);
   if (kind === "gitlab_rollback_plan") return gitlabRollbackPlan(text, input.host);
   if (kind === "gitlab_post_deploy_audit") return gitlabPostDeployAudit(text, input.host, input.exitCode);
+  if (kind === "jenkins_preflight") return jenkinsPreflight(text, input.host);
+  if (kind === "jenkins_deploy") return jenkinsDeploy(text, input.host, input.exitCode);
+  if (kind === "jenkins_verify") return jenkinsVerify(text, input.host, input.exitCode);
+  if (kind === "jenkins_removal") return jenkinsRemoval(text, input.host, input.exitCode);
+  if (kind === "nexus_preflight") return nexusPreflight(text, input.host);
+  if (kind === "nexus_deploy") return nexusDeploy(text, input.host, input.exitCode);
+  if (kind === "nexus_verify") return nexusVerify(text, input.host, input.exitCode);
+  if (kind === "nexus_removal") return nexusRemoval(text, input.host, input.exitCode);
+  if (kind === "sonarqube_preflight") return sonarqubePreflight(text, input.host);
+  if (kind === "sonarqube_deploy") return sonarqubeDeploy(text, input.host, input.exitCode);
+  if (kind === "sonarqube_verify") return sonarqubeVerify(text, input.host, input.exitCode);
+  if (kind === "sonarqube_removal") return sonarqubeRemoval(text, input.host, input.exitCode);
+  if (kind === "disk_remediation_analysis") return diskRemediationAnalysis(text, input.host);
+  if (kind === "disk_expand_root") return diskExpandRoot(text, input.host, input.exitCode);
+  if (kind === "disk_cleanup_execute") return diskCleanupExecute(text, input.host, input.exitCode);
   if (kind === "docker_app_preflight") return dockerAppPreflight(text, input.host);
   if (kind === "docker_app_deploy_plan") return dockerAppDeployPlan(text, input.host);
   if (kind === "docker_app_verify") return dockerAppVerify(text, input.host, input.exitCode);
@@ -184,8 +199,8 @@ function gitlabPreflight(output: string, host?: string) {
     "",
     statusLine,
     ...(diskGb ? [`- свободное место на корневом разделе: примерно ${diskGb} GiB`] : []),
-    ...(diskGb && Number(diskGb) < 10 ? ["- это критически мало для GitLab CE; нужен больший диск или отдельный volume"] : []),
-    ...(diskGb && Number(diskGb) >= 10 && Number(diskGb) < 20 ? ["- это мало для GitLab CE; возможен быстрый рост данных и логов"] : []),
+    ...(diskGb && Number(diskGb) < 20 ? ["- это критически мало для GitLab CE; нужен больший диск или отдельный volume"] : []),
+    ...(diskGb && Number(diskGb) >= 20 && Number(diskGb) < 40 ? ["- это мало для GitLab CE; возможен быстрый рост данных и логов"] : []),
     ...(ports.length ? ["- занятые релевантные порты:", ...ports.map((row) => `  - ${row}`)] : ["- релевантные порты по текущему выводу свободны или не видны текущему пользователю"]),
     ...(containers.length ? ["- уже есть похожие GitLab/registry/gitlab-runner контейнеры:", ...containers.map((row) => `  - ${row}`)] : ["- похожие GitLab-контейнеры по текущему выводу не обнаружены"]),
     "",
@@ -227,6 +242,7 @@ function gitlabDeploy(output: string, host?: string, exitCode?: number | null) {
   const healthy = /health:\s*healthy|health=healthy|GITLAB_HTTP_READY=OK/i.test(output);
   const notReady = /health:\s*starting|health=starting|GITLAB_HTTP_READY=NOT_READY|GITLAB_HEALTH_WAIT=TIMEOUT/i.test(output);
   const dockerDenied = dockerSocketDenied(output);
+  const sudoPasswordMissing = sudoPasswordRequired(output);
   const directoryDenied = /cannot create directory.*Permission denied/i.test(output);
   const heading = healthy
     ? "запущен и прошёл readiness-проверку"
@@ -249,6 +265,13 @@ function gitlabDeploy(output: string, host?: string, exitCode?: number | null) {
           "- пользователь не имеет доступа к Docker socket `/var/run/docker.sock`",
           "- Docker-команды нужно выполнять через sudo либо добавить пользователя в группу `docker` с пониманием, что это почти root-доступ",
           "- после добавления в группу обычно нужен новый login/SSH-сеанс"
+        ].join("\n")
+      : sudoPasswordMissing
+      ? [
+          "Что требует внимания:",
+          "- удалённый `sudo` запросил пароль, но в текущем запуске пароль не был передан в sudo",
+          "- пароль нельзя отправлять в чат",
+          "- откройте `Серверы` -> выберите этот SSH target -> `Root / sudo доступ` -> `Sudo password`, сохраните пароль и повторите действие"
         ].join("\n")
       : directoryDenied
       ? [
@@ -357,6 +380,297 @@ function gitlabRemoval(output: string, host?: string, exitCode?: number | null) 
     "",
     "Следующий безопасный шаг:",
     "- выполнить read-only проверку `docker ps -a | grep -Ei 'gitlab|registry|gitlab-runner' || true`",
+    "- проверить, существует ли директория данных"
+  ].join("\n");
+}
+
+function jenkinsPreflight(output: string, host?: string) {
+  const status = output.match(/JENKINS_PREFLIGHT_STATUS=(OK|WARN|BLOCK)/i)?.[1]?.toUpperCase();
+  const diskGb = output.match(/JENKINS_DISK_AVAILABLE_GB=(\d+)/i)?.[1];
+  const ports = nonHeaderLines(section(output, "--- ports ---"), []);
+  const containers = nonHeaderLines(section(output, "--- existing jenkins containers ---"), []);
+  const statusLine =
+    status === "OK"
+      ? "Preflight status: OK. Критичных блокеров по автоматической проверке не найдено."
+      : status === "WARN"
+        ? "Preflight status: WARN. Деплой возможен после подтверждения рисков."
+        : status === "BLOCK"
+          ? "Preflight status: BLOCK. Деплой останавливается до устранения блокеров или явного override."
+          : "Preflight status: UNKNOWN. Нельзя уверенно считать сервер готовым.";
+  return [
+    `Read-only preflight перед деплоем Jenkins на сервере${host ? ` ${host}` : ""} выполнен.`,
+    "",
+    statusLine,
+    ...(diskGb ? [`- свободное место на корневом разделе: примерно ${diskGb} GiB`] : []),
+    ...(diskGb && Number(diskGb) < 8 ? ["- это критически мало для Jenkins; нужен больший диск или отдельный volume"] : []),
+    ...(diskGb && Number(diskGb) >= 8 && Number(diskGb) < 20 ? ["- это мало для Jenkins; возможен быстрый рост данных и логов"] : []),
+    ...(ports.length ? ["- занятые релевантные порты:", ...ports.map((row) => `  - ${row}`)] : ["- порты 8081/50000 по текущему выводу свободны или не видны текущему пользователю"]),
+    ...(containers.length ? ["- уже есть похожие Jenkins-контейнеры:", ...containers.map((row) => `  - ${row}`)] : ["- похожие Jenkins-контейнеры по текущему выводу не обнаружены"]),
+    "",
+    output ? `Текущий вывод:\n${output.slice(0, 3000)}` : "Вывод пустой; нельзя делать уверенный вывод о готовности сервера.",
+    "",
+    "Следующий шаг:",
+    "- если preflight выглядит нормально, можно запускать отдельный compose-проект Jenkins с явным compose-файлом",
+    "- не использовать bare `docker compose up -d` без `-f` и project directory"
+  ].join("\n");
+}
+
+function jenkinsDeploy(output: string, host?: string, exitCode?: number | null) {
+  const started = /Container\s+jenkins\s+Started|jenkins\s+.*\bUp\b|Status=running|state=running/i.test(output);
+  const ready = /JENKINS_HTTP_READY=OK/i.test(output);
+  const sudoPasswordMissing = sudoPasswordRequired(output);
+  const heading = ready ? "запущен и прошёл readiness-проверку" : started ? "запущен, но ещё требует readiness-проверки" : exitCode === 0 ? "выполнен, но результат требует проверки" : "завершился с ошибкой или требует проверки";
+  return [
+    `Jenkins deploy на сервере${host ? ` ${host}` : ""} ${heading}.`,
+    "",
+    "Что было сделано по утвержденному плану:",
+    "- использован отдельный compose-проект Jenkins",
+    "- команда запуска привязана к явному `docker-compose.yml`, project directory и project name",
+    "- Jenkins публикуется на `http://localhost:8081` и agent port `50000`",
+    "",
+    sudoPasswordMissing
+      ? [
+          "Что требует внимания:",
+          "- удалённый `sudo` запросил пароль, но пароль не был передан в sudo",
+          "- пароль нельзя отправлять в чат",
+          "- откройте `Серверы` -> выберите SSH target -> `Root / sudo доступ` -> `Sudo password`, сохраните пароль и повторите действие"
+        ].join("\n")
+      : started
+        ? `Что видно по текущему выводу:\n- контейнер Jenkins ${ready ? "HTTP readiness OK" : "запущен, но `/login` ещё не подтвердился"}`
+        : "Что видно по текущему выводу: автоматическая оценка не нашла явного признака запущенного контейнера.",
+    "",
+    output ? `Текущий вывод:\n${output.slice(0, 3200)}` : "Вывод команды пустой.",
+    "",
+    "Следующий безопасный шаг:",
+    ready ? "- Jenkins можно считать запущенным по текущей проверке; initial admin password получать отдельным осознанным read-only шагом" : "- повторить read-only verify: compose ps, HTTP readiness и logs tail"
+  ].join("\n");
+}
+
+function jenkinsVerify(output: string, host?: string, exitCode?: number | null) {
+  const running = /Status=running|\bUp\b/i.test(output);
+  const ready = /JENKINS_HTTP_READY=OK/i.test(output);
+  return [
+    `Read-only проверка Jenkins на сервере${host ? ` ${host}` : ""} ${exitCode === 0 ? "выполнена" : "завершилась с ошибкой или неполными данными"}.`,
+    "",
+    "Что видно по текущим данным:",
+    running ? "- контейнер Jenkins запущен" : "- по текущему выводу запущенный контейнер Jenkins не подтверждён",
+    ready ? "- HTTP readiness `/login`: OK" : "- HTTP readiness `/login`: не подтверждён",
+    "",
+    output ? `Текущий вывод:\n${output.slice(0, 3500)}` : "Вывод пустой; нельзя сделать уверенный вывод.",
+    "",
+    "Следующий безопасный шаг:",
+    ready ? "- сохранить runbook и провести операторскую приёмку Jenkins" : "- повторить verify через несколько минут или посмотреть последние ошибки в logs tail"
+  ].join("\n");
+}
+
+function jenkinsRemoval(output: string, host?: string, exitCode?: number | null) {
+  return [
+    `Удаление Jenkins на сервере${host ? ` ${host}` : ""} ${exitCode === 0 ? "завершено по выполненной команде" : "завершилось с ошибкой или требует проверки"}.`,
+    "",
+    "Что пыталась сделать команда:",
+    "- остановить compose-проект Jenkins через явный compose-файл, если он существует",
+    "- удалить контейнеры с признаками Jenkins",
+    "- удалить директорию данных Jenkins",
+    "",
+    output ? `Текущий вывод:\n${output.slice(0, 3000)}` : "Вывод команды пустой.",
+    "",
+    "Следующий безопасный шаг:",
+    "- выполнить read-only проверку `docker ps -a | grep -Ei 'jenkins' || true`",
+    "- проверить, существует ли директория данных"
+  ].join("\n");
+}
+
+function nexusPreflight(output: string, host?: string) {
+  const status = output.match(/NEXUS_PREFLIGHT_STATUS=(OK|WARN|BLOCK)/i)?.[1]?.toUpperCase();
+  const diskGb = output.match(/NEXUS_DISK_AVAILABLE_GB=(\d+)/i)?.[1];
+  const ports = nonHeaderLines(section(output, "--- ports ---"), []);
+  const containers = nonHeaderLines(section(output, "--- existing nexus containers ---"), []);
+  const statusLine =
+    status === "OK"
+      ? "Preflight status: OK. Критичных блокеров по автоматической проверке не найдено."
+      : status === "WARN"
+        ? "Preflight status: WARN. Деплой возможен после подтверждения рисков."
+        : status === "BLOCK"
+          ? "Preflight status: BLOCK. Деплой останавливается до устранения блокеров или явного override."
+          : "Preflight status: UNKNOWN. Нельзя уверенно считать сервер готовым.";
+  return [
+    `Read-only preflight перед деплоем Nexus Repository на сервере${host ? ` ${host}` : ""} выполнен.`,
+    "",
+    statusLine,
+    ...(diskGb ? [`- свободное место на корневом разделе: примерно ${diskGb} GiB`] : []),
+    ...(diskGb && Number(diskGb) < 6 ? ["- это критически мало для Nexus; нужен больший диск или отдельный volume"] : []),
+    ...(diskGb && Number(diskGb) >= 6 && Number(diskGb) < 12 ? ["- это маловато для Nexus; blob storage и кэш могут расти быстро"] : []),
+    ...(ports.length ? ["- занятые релевантные порты:", ...ports.map((row) => `  - ${row}`)] : ["- порт 8082 по текущему выводу свободен или не виден текущему пользователю"]),
+    ...(containers.length ? ["- уже есть похожие Nexus-контейнеры:", ...containers.map((row) => `  - ${row}`)] : ["- похожие Nexus-контейнеры по текущему выводу не обнаружены"]),
+    "",
+    output ? `Текущий вывод:\n${output.slice(0, 3000)}` : "Вывод пустой; нельзя делать уверенный вывод о готовности сервера.",
+    "",
+    "Следующий шаг:",
+    "- если preflight выглядит нормально, можно запускать отдельный compose-проект Nexus с явным compose-файлом",
+    "- не использовать bare `docker compose up -d` без `-f` и project directory"
+  ].join("\n");
+}
+
+function nexusDeploy(output: string, host?: string, exitCode?: number | null) {
+  const started = /Container\s+nexus\s+Started|nexus\s+.*\bUp\b|Status=running|state=running/i.test(output);
+  const ready = /NEXUS_HTTP_READY=OK/i.test(output);
+  const sudoMissing = sudoPasswordRequired(output);
+  const heading = ready ? "запущен и прошёл readiness-проверку" : started ? "запущен, но ещё требует readiness-проверки" : exitCode === 0 ? "выполнен, но результат требует проверки" : "завершился с ошибкой или требует проверки";
+  return [
+    `Nexus deploy на сервере${host ? ` ${host}` : ""} ${heading}.`,
+    "",
+    "Что было сделано по утвержденному плану:",
+    "- использован отдельный compose-проект Nexus",
+    "- команда запуска привязана к явному `docker-compose.yml`, project directory и project name",
+    "- Nexus публикуется на `http://localhost:8082`",
+    "",
+    sudoMissing
+      ? [
+          "Что требует внимания:",
+          "- удалённый `sudo` запросил пароль, но пароль не был передан в sudo",
+          "- пароль нельзя отправлять в чат",
+          "- пароль должен быть сохранён в карточке сервера, после чего deploy можно повторить"
+        ].join("\n")
+      : started
+        ? `Что видно по текущему выводу:\n- контейнер Nexus ${ready ? "HTTP readiness OK" : "запущен, но HTTP readiness ещё не подтвердился"}`
+        : "Что видно по текущему выводу: автоматическая оценка не нашла явного признака запущенного контейнера.",
+    "",
+    output ? `Текущий вывод:\n${output.slice(0, 3200)}` : "Вывод команды пустой.",
+    "",
+    "Следующий безопасный шаг:",
+    ready ? "- Nexus можно считать запущенным по текущей проверке" : "- повторить read-only verify: compose ps, HTTP readiness и logs tail"
+  ].join("\n");
+}
+
+function nexusVerify(output: string, host?: string, exitCode?: number | null) {
+  const running = /Status=running|\bUp\b/i.test(output);
+  const ready = /NEXUS_HTTP_READY=OK/i.test(output);
+  return [
+    `Read-only проверка Nexus на сервере${host ? ` ${host}` : ""} ${exitCode === 0 ? "выполнена" : "завершилась с ошибкой или неполными данными"}.`,
+    "",
+    "Что видно по текущим данным:",
+    running ? "- контейнер Nexus запущен" : "- по текущему выводу запущенный контейнер Nexus не подтверждён",
+    ready ? "- HTTP readiness: OK" : "- HTTP readiness: не подтверждён",
+    "",
+    output ? `Текущий вывод:\n${output.slice(0, 3500)}` : "Вывод пустой; нельзя сделать уверенный вывод.",
+    "",
+    "Следующий безопасный шаг:",
+    ready ? "- сохранить runbook и провести операторскую приёмку Nexus" : "- повторить verify через несколько минут или посмотреть последние ошибки в logs tail"
+  ].join("\n");
+}
+
+function nexusRemoval(output: string, host?: string, exitCode?: number | null) {
+  return [
+    `Удаление Nexus на сервере${host ? ` ${host}` : ""} ${exitCode === 0 ? "завершено по выполненной команде" : "завершилось с ошибкой или требует проверки"}.`,
+    "",
+    "Что пыталась сделать команда:",
+    "- остановить compose-проект Nexus через явный compose-файл, если он существует",
+    "- удалить контейнеры с признаками Nexus",
+    "- удалить директорию данных Nexus",
+    "",
+    output ? `Текущий вывод:\n${output.slice(0, 3000)}` : "Вывод команды пустой.",
+    "",
+    "Следующий безопасный шаг:",
+    "- выполнить read-only проверку `docker ps -a | grep -Ei 'nexus' || true`",
+    "- проверить, существует ли директория данных"
+  ].join("\n");
+}
+
+function sonarqubePreflight(output: string, host?: string) {
+  const status = output.match(/SONARQUBE_PREFLIGHT_STATUS=(OK|WARN|BLOCK)/i)?.[1]?.toUpperCase();
+  const diskGb = output.match(/SONARQUBE_DISK_AVAILABLE_GB=(\d+)/i)?.[1];
+  const vmMax = output.match(/SONARQUBE_VM_MAX_MAP_COUNT=(\d+|unknown)/i)?.[1];
+  const ports = nonHeaderLines(section(output, "--- ports ---"), []);
+  const containers = nonHeaderLines(section(output, "--- existing sonarqube containers ---"), []);
+  const statusLine =
+    status === "OK"
+      ? "Preflight status: OK. Критичных блокеров по автоматической проверке не найдено."
+      : status === "WARN"
+        ? "Preflight status: WARN. Деплой возможен после подтверждения рисков."
+        : status === "BLOCK"
+          ? "Preflight status: BLOCK. Деплой останавливается до устранения блокеров или явного override."
+          : "Preflight status: UNKNOWN. Нельзя уверенно считать сервер готовым.";
+  return [
+    `Read-only preflight перед деплоем SonarQube на сервере${host ? ` ${host}` : ""} выполнен.`,
+    "",
+    statusLine,
+    ...(diskGb ? [`- свободное место на корневом разделе: примерно ${diskGb} GiB`] : []),
+    ...(vmMax ? [`- vm.max_map_count: ${vmMax}`] : []),
+    ...(diskGb && Number(diskGb) < 8 ? ["- это критически мало для SonarQube; нужен больший диск или отдельный volume"] : []),
+    ...(vmMax && vmMax !== "unknown" && Number(vmMax) < 262144 ? ["- vm.max_map_count ниже рекомендуемого значения для Elasticsearch внутри SonarQube"] : []),
+    ...(ports.length ? ["- занятые релевантные порты:", ...ports.map((row) => `  - ${row}`)] : ["- порт 9000 по текущему выводу свободен или не виден текущему пользователю"]),
+    ...(containers.length ? ["- уже есть похожие SonarQube-контейнеры:", ...containers.map((row) => `  - ${row}`)] : ["- похожие SonarQube-контейнеры по текущему выводу не обнаружены"]),
+    "",
+    output ? `Текущий вывод:\n${output.slice(0, 3200)}` : "Вывод пустой; нельзя делать уверенный вывод о готовности сервера.",
+    "",
+    "Следующий шаг:",
+    "- если preflight выглядит нормально, можно запускать отдельный compose-проект SonarQube с явным compose-файлом",
+    "- нужно учитывать, что deploy поднимет Postgres и поменяет `vm.max_map_count`"
+  ].join("\n");
+}
+
+function sonarqubeDeploy(output: string, host?: string, exitCode?: number | null) {
+  const started = /Container\s+sonarqube\s+Started|sonarqube\s+.*\bUp\b|Status=running|state=running/i.test(output);
+  const ready = /SONARQUBE_HTTP_READY=OK/i.test(output) || /"status":"UP"/i.test(output);
+  const sudoMissing = sudoPasswordRequired(output);
+  const heading = ready ? "запущен и прошёл readiness-проверку" : started ? "запущен, но ещё требует readiness-проверки" : exitCode === 0 ? "выполнен, но результат требует проверки" : "завершился с ошибкой или требует проверки";
+  return [
+    `SonarQube deploy на сервере${host ? ` ${host}` : ""} ${heading}.`,
+    "",
+    "Что было сделано по утвержденному плану:",
+    "- использован отдельный compose-проект SonarQube",
+    "- поднят отдельный Postgres внутри compose-проекта",
+    "- выполнена попытка установить `vm.max_map_count=262144` для Elasticsearch-зависимости",
+    "- команда дождалась readiness через `api/system/status` и показала логи",
+    "",
+    sudoMissing
+      ? [
+          "Что требует внимания:",
+          "- удалённый `sudo` запросил пароль, но пароль не был передан в sudo",
+          "- пароль нельзя отправлять в чат",
+          "- пароль должен быть сохранён в карточке сервера, после чего deploy можно повторить"
+        ].join("\n")
+      : started
+        ? `Что видно по текущему выводу:\n- контейнер SonarQube ${ready ? "готов к работе" : "запущен, но readiness ещё не подтверждён"}`
+        : "Что видно по текущему выводу: автоматическая оценка не нашла явного признака запущенного контейнера.",
+    "",
+    output ? `Текущий вывод:\n${output.slice(0, 3600)}` : "Вывод команды пустой.",
+    "",
+    "Следующий безопасный шаг:",
+    ready ? "- SonarQube можно считать запущенным по текущей проверке" : "- повторить read-only verify: compose ps, readiness `api/system/status` и logs tail"
+  ].join("\n");
+}
+
+function sonarqubeVerify(output: string, host?: string, exitCode?: number | null) {
+  const running = /Status=running|\bUp\b/i.test(output);
+  const ready = /SONARQUBE_HTTP_READY=OK/i.test(output) || /"status":"UP"/i.test(output);
+  return [
+    `Read-only проверка SonarQube на сервере${host ? ` ${host}` : ""} ${exitCode === 0 ? "выполнена" : "завершилась с ошибкой или неполными данными"}.`,
+    "",
+    "Что видно по текущим данным:",
+    running ? "- контейнер SonarQube запущен" : "- по текущему выводу запущенный контейнер SonarQube не подтверждён",
+    ready ? "- readiness `api/system/status`: OK" : "- readiness `api/system/status`: не подтверждён",
+    "",
+    output ? `Текущий вывод:\n${output.slice(0, 3600)}` : "Вывод пустой; нельзя сделать уверенный вывод.",
+    "",
+    "Следующий безопасный шаг:",
+    ready ? "- сохранить runbook и провести операторскую приёмку SonarQube" : "- повторить verify через несколько минут или посмотреть последние ошибки в logs tail"
+  ].join("\n");
+}
+
+function sonarqubeRemoval(output: string, host?: string, exitCode?: number | null) {
+  return [
+    `Удаление SonarQube на сервере${host ? ` ${host}` : ""} ${exitCode === 0 ? "завершено по выполненной команде" : "завершилось с ошибкой или требует проверки"}.`,
+    "",
+    "Что пыталась сделать команда:",
+    "- остановить compose-проект SonarQube через явный compose-файл, если он существует",
+    "- удалить контейнеры SonarQube и его Postgres",
+    "- удалить директорию данных SonarQube",
+    "",
+    output ? `Текущий вывод:\n${output.slice(0, 3200)}` : "Вывод команды пустой.",
+    "",
+    "Следующий безопасный шаг:",
+    "- выполнить read-only проверку `docker ps -a | grep -Ei 'sonarqube|sonar-db' || true`",
     "- проверить, существует ли директория данных"
   ].join("\n");
 }
@@ -534,7 +848,89 @@ function dockerGroupMembership(output: string, host?: string, exitCode?: number 
   ].join("\n");
 }
 
+function diskRemediationAnalysis(output: string, host?: string) {
+  const status = marker(output, "DISK_REMEDIATION_STATUS");
+  const rootFreeGb = marker(output, "ROOT_FREE_GB");
+  const rootLvPath = marker(output, "ROOT_LV_PATH");
+  const vgFreeGb = marker(output, "ROOT_VG_FREE_GB");
+  const cleanupGb = marker(output, "CLEANUP_RECLAIM_ESTIMATE_GB");
+  const safeTargets = marker(output, "CLEANUP_SAFE_TARGETS");
+  const recommendation =
+    status === "EXPAND_ROOT"
+      ? "Рекомендация: расширить root filesystem через LVM после approval."
+      : status === "CLEANUP_CANDIDATES"
+        ? "Рекомендация: сначала выполнить безопасную очистку logs/cache/tmp после approval."
+        : status === "BLOCK"
+          ? "Рекомендация: автоматический remediation не подтвержден; нужен ручной разбор storage layout."
+          : "Рекомендация: автоматическое действие сейчас не требуется.";
+
+  return [
+    `Read-only анализ файловой системы на сервере${host ? ` ${host}` : ""} выполнен.`,
+    "",
+    status ? `Статус remediation: ${status}` : "Статус remediation не удалось извлечь автоматически.",
+    ...(rootFreeGb ? [`- свободно на root: примерно ${rootFreeGb} GiB`] : []),
+    ...(rootLvPath ? [`- root logical volume: ${rootLvPath}`] : ["- root logical volume по текущему выводу не подтвержден"]),
+    ...(vgFreeGb ? [`- свободно в root volume group: примерно ${vgFreeGb} GiB`] : []),
+    ...(cleanupGb ? [`- безопасно освобождаемый объём из logs/cache/tmp: примерно ${cleanupGb} GiB`] : []),
+    ...(safeTargets ? [`- безопасные кандидаты на очистку: ${safeTargets}`] : []),
+    "",
+    "Что проверялось:",
+    "- свободное место на `/`",
+    "- source/mount root filesystem и LVM metadata",
+    "- крупные каталоги в `/` и `/var`",
+    "- journal usage, APT cache, `/tmp`, `/var/tmp`",
+    "- Docker disk usage как read-only сигнал, если Docker доступен",
+    "",
+    recommendation,
+    "",
+    output ? `Текущий вывод:\n${output.slice(0, 3200)}` : "Вывод пустой; без него не стоит выполнять cleanup или lvextend."
+  ].join("\n");
+}
+
+function diskExpandRoot(output: string, host?: string, exitCode?: number | null) {
+  const beforeGb = marker(output, "ROOT_FREE_GB_BEFORE");
+  const afterGb = marker(output, "ROOT_FREE_GB_AFTER");
+  return [
+    `Расширение root filesystem на сервере${host ? ` ${host}` : ""} ${exitCode === 0 ? "выполнено" : "завершилось с ошибкой"}.`,
+    "",
+    ...(beforeGb ? [`- свободно до расширения: примерно ${beforeGb} GiB`] : []),
+    ...(afterGb ? [`- свободно после расширения: примерно ${afterGb} GiB`] : []),
+    "",
+    output ? `Текущий вывод:\n${output.slice(0, 2600)}` : "Вывод команды пустой.",
+    "",
+    "Следующий шаг:",
+    "- подтвердить `df -h /` и размер root LV",
+    "- при необходимости повторно запустить read-only анализ, чтобы убедиться, что блокер по месту снят"
+  ].join("\n");
+}
+
+function diskCleanupExecute(output: string, host?: string, exitCode?: number | null) {
+  const beforeGb = marker(output, "ROOT_FREE_GB_BEFORE");
+  const afterGb = marker(output, "ROOT_FREE_GB_AFTER");
+  return [
+    `Безопасная очистка диска на сервере${host ? ` ${host}` : ""} ${exitCode === 0 ? "выполнена" : "завершилась с ошибкой"}.`,
+    "",
+    "Что входило в cleanup:",
+    "- vacuum старых journal logs",
+    "- очистка APT cache",
+    "- удаление старых файлов из `/tmp` и `/var/tmp`",
+    "- удаление архивированных/ротированных логов из `/var/log`",
+    "",
+    ...(beforeGb ? [`- свободно до очистки: примерно ${beforeGb} GiB`] : []),
+    ...(afterGb ? [`- свободно после очистки: примерно ${afterGb} GiB`] : []),
+    "",
+    output ? `Текущий вывод:\n${output.slice(0, 2600)}` : "Вывод команды пустой.",
+    "",
+    "Следующий шаг:",
+    "- сравнить `df -h /` до и после",
+    "- если места всё ещё мало и root находится на LVM с free extents, повторить анализ и рассмотреть расширение root"
+  ].join("\n");
+}
+
 function inferSummaryKind(command: string) {
+  if (/DISK_REMEDIATION_STATUS|ROOT_VG_FREE_GB|CLEANUP_RECLAIM_ESTIMATE_GB/.test(command)) return "disk_remediation_analysis";
+  if (/lvextend\s+-r\s+-l\s+\+100%FREE|ROOT_FREE_GB_BEFORE|ROOT_FREE_GB_AFTER/.test(command) && /root_lv_path=/.test(command)) return "disk_expand_root";
+  if (/journalctl\s+--vacuum-time|apt-get\s+clean|find\s+\/tmp\s+\/var\/tmp[\s\S]*-delete/.test(command)) return "disk_cleanup_execute";
   if (/\bdocker\s+--version\b|\bdocker\s+version\b/.test(command)) return "docker_version";
   if (/\bdocker\s+plugin\s+ls\b/.test(command)) return "docker_engine_plugins";
   if (/\bdocker\s+compose\s+version\b|\bdocker-compose\s+version\b/.test(command)) return "docker_compose_plugin";
@@ -547,6 +943,18 @@ function inferSummaryKind(command: string) {
   if (/docker\s+inspect[\s\S]+Health=.*gitlab|GITLAB_HTTP_READY|compose ps/i.test(command)) return "gitlab_verify";
   if (/GITLAB_ROLLBACK_PLAN_READY/.test(command)) return "gitlab_rollback_plan";
   if (/GITLAB_POST_DEPLOY_AUDIT_READY/.test(command)) return "gitlab_post_deploy_audit";
+  if (/JENKINS_PREFLIGHT_STATUS|existing jenkins containers/i.test(command)) return "jenkins_preflight";
+  if (/jenkins\/jenkins|JENKINS_HTTP_READY|jenkins readiness wait/i.test(command) && /compose\s+-f/.test(command)) return "jenkins_deploy";
+  if (/rm\s+-rf[\s\S]+jenkins|Jenkins directory removed/i.test(command)) return "jenkins_removal";
+  if (/JENKINS_HTTP_READY|docker\s+inspect[\s\S]+jenkins|compose ps/i.test(command) && /jenkins/i.test(command)) return "jenkins_verify";
+  if (/NEXUS_PREFLIGHT_STATUS|existing nexus containers/i.test(command)) return "nexus_preflight";
+  if (/sonatype\/nexus3|NEXUS_HTTP_READY|nexus readiness wait/i.test(command) && /compose\s+-f/.test(command)) return "nexus_deploy";
+  if (/rm\s+-rf[\s\S]+nexus|Nexus directory removed/i.test(command)) return "nexus_removal";
+  if (/NEXUS_HTTP_READY|docker\s+inspect[\s\S]+nexus|compose ps/i.test(command) && /nexus/i.test(command)) return "nexus_verify";
+  if (/SONARQUBE_PREFLIGHT_STATUS|existing sonarqube containers|vm\.max_map_count/i.test(command)) return "sonarqube_preflight";
+  if (/sonarqube:lts-community|SONARQUBE_HTTP_READY|sonarqube readiness wait/i.test(command) && /compose\s+-f/.test(command)) return "sonarqube_deploy";
+  if (/rm\s+-rf[\s\S]+sonarqube|SonarQube directory removed/i.test(command)) return "sonarqube_removal";
+  if (/SONARQUBE_HTTP_READY|api\/system\/status|docker\s+inspect[\s\S]+sonarqube|compose ps/i.test(command) && /sonarqube/i.test(command)) return "sonarqube_verify";
   if (/DOCKER_APP_PREFLIGHT_STATUS|git\s+ls-remote[\s\S]+DOCKER_APP_DISK_AVAILABLE_GB/i.test(command)) return "docker_app_preflight";
   if (/DOCKER_APP_DEPLOY_PLAN_READY/.test(command)) return "docker_app_deploy_plan";
   if (/DOCKER_APP_ROLLBACK_PLAN_READY/.test(command)) return "docker_app_rollback_plan";
@@ -591,6 +999,36 @@ function describeRemoteOperation(kind: string) {
       return "Post-deploy аудит GitLab";
     case "gitlab_removal":
       return "Удаление GitLab";
+    case "jenkins_preflight":
+      return "Read-only preflight перед деплоем Jenkins";
+    case "jenkins_deploy":
+      return "Jenkins deploy";
+    case "jenkins_verify":
+      return "Read-only проверка Jenkins";
+    case "jenkins_removal":
+      return "Удаление Jenkins";
+    case "nexus_preflight":
+      return "Read-only preflight перед деплоем Nexus";
+    case "nexus_deploy":
+      return "Nexus deploy";
+    case "nexus_verify":
+      return "Read-only проверка Nexus";
+    case "nexus_removal":
+      return "Удаление Nexus";
+    case "sonarqube_preflight":
+      return "Read-only preflight перед деплоем SonarQube";
+    case "sonarqube_deploy":
+      return "SonarQube deploy";
+    case "sonarqube_verify":
+      return "Read-only проверка SonarQube";
+    case "sonarqube_removal":
+      return "Удаление SonarQube";
+    case "disk_remediation_analysis":
+      return "Read-only анализ диска";
+    case "disk_expand_root":
+      return "Расширение root filesystem";
+    case "disk_cleanup_execute":
+      return "Безопасная очистка диска";
     case "docker_app_preflight":
       return "Read-only preflight перед деплоем приложения";
     case "docker_app_deploy_plan":
@@ -610,6 +1048,14 @@ function describeRemoteOperation(kind: string) {
 
 function dockerSocketDenied(output: string) {
   return /\/var\/run\/docker\.sock|docker API at unix:\/\/\/var\/run\/docker\.sock|Cannot connect to the Docker daemon|Got permission denied while trying to connect to the Docker daemon|permission denied while trying to connect to the Docker daemon|dial unix .*docker\.sock/i.test(output);
+}
+
+function sudoPasswordRequired(output: string) {
+  return /sudo: a terminal is required to read the password|sudo: a password is required|no tty present and no askpass program specified/i.test(output);
+}
+
+function marker(output: string, name: string) {
+  return output.match(new RegExp(`${name}=([^\\n]+)`, "i"))?.[1]?.trim() ?? null;
 }
 
 function nonHeaderLines(value: string, headerRules: RegExp[]) {

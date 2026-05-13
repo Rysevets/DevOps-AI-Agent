@@ -55,6 +55,8 @@ linux:
     - AppImage
     - deb
   artifactName: DevOps-Agent.${ext}
+deb:
+  afterInstall: build/after-install.sh
 nsis:
   oneClick: false
   perMachine: false
