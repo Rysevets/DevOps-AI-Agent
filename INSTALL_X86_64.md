@@ -2,15 +2,14 @@
 
 This project currently ships Linux desktop packages for **x86_64/amd64**.
 
-Use the release branch from the deployment guide:
+Clone the repository URL, not a Pull Request URL:
 
 ```bash
-git clone --branch devops-agent-release-docs-2026-05-13 --single-branch \
-  https://github.com/Rysevets/DevOps-AI-Agent.git
+git clone https://github.com/Rysevets/DevOps-AI-Agent.git
 cd DevOps-AI-Agent
 ```
 
-Do not use a plain `git clone` until the release branch is merged into the repository default branch. A plain clone checks out `main`, which may not contain the desktop runtime used by the guide.
+Do not run `git clone https://github.com/Rysevets/DevOps-AI-Agent/pull/1`. Pull Request pages are not git repositories.
 
 ## Source Install
 
@@ -85,15 +84,19 @@ sudo apt install ./apps/desktop/dist-packages/DevOps-Agent-0.1.0-linux-x64.deb
 
 ## Common x86_64 Problems
 
-### Wrong branch
+### Wrong clone URL
 
-Symptom: desktop files or scripts are missing.
+Symptom:
+
+```text
+remote: Not Found
+fatal: repository 'https://github.com/Rysevets/DevOps-AI-Agent/pull/1/' not found
+```
 
 Fix:
 
 ```bash
-git branch --show-current
-git switch devops-agent-release-docs-2026-05-13
+git clone https://github.com/Rysevets/DevOps-AI-Agent.git
 ```
 
 ### Wrong CPU architecture

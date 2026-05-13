@@ -88,10 +88,12 @@
   <p>Проект является персональным DevOps-ассистентом с web-интерфейсом, desktop shell, контролируемыми инструментами, журналом аудита, памятью сессий и системой подтверждений для рискованных действий.</p>
 
   <h2>0. Где Скачать Проект</h2>
-  <p>Актуальная версия проекта для этого документа загружена в отдельную ветку GitHub:</p>
-  <pre>https://github.com/Rysevets/DevOps-AI-Agent/tree/devops-agent-release-docs-2026-05-13</pre>
-  <p>Скачать архив ветки можно по прямой ссылке:</p>
-  <pre>https://github.com/Rysevets/DevOps-AI-Agent/archive/refs/heads/devops-agent-release-docs-2026-05-13.zip</pre>
+  <p>Клонировать проект нужно по URL репозитория:</p>
+  <pre>git clone https://github.com/Rysevets/DevOps-AI-Agent.git
+cd DevOps-AI-Agent</pre>
+  <p>Не используйте для <code>git clone</code> ссылки вида <code>https://github.com/Rysevets/DevOps-AI-Agent/pull/1</code>. Это страница Pull Request, а не git-репозиторий.</p>
+  <p>Скачать ZIP-архив default branch можно по прямой ссылке:</p>
+  <pre>https://github.com/Rysevets/DevOps-AI-Agent/archive/refs/heads/main.zip</pre>
 
   <h2>1. Целевая Система И Результат Развертывания</h2>
   <p>В результате развертывания мы получаем контролируемую платформу для DevOps-работы с AI-ассистентом: оператор ставит задачу в интерфейсе, агент анализирует контекст, предлагает план и использует разрешенные инструменты для диагностики, подготовки изменений и выполнения подтвержденных операций.</p>
@@ -305,9 +307,9 @@ npm --version</pre>
   <pre>sudo mkdir -p /opt/devops-ai-agent
 sudo chown "$USER":"$USER" /opt/devops-ai-agent
 cd /opt/devops-ai-agent
-git clone --branch devops-agent-release-docs-2026-05-13 --single-branch https://github.com/Rysevets/DevOps-AI-Agent.git .
+git clone https://github.com/Rysevets/DevOps-AI-Agent.git .
 npm install</pre>
-  <p>Важно: обычный <code>git clone</code> без <code>--branch</code> скачивает default branch <code>main</code>. Пока рабочая версия находится в отдельной ветке, используйте команду выше.</p>
+  <p>Важно: копируйте именно URL репозитория, который заканчивается на <code>.git</code>, а не URL Pull Request.</p>
 
   <p>Проверить структуру:</p>
   <pre>npm run build:shared

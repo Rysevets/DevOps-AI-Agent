@@ -2,22 +2,16 @@
 
 Production-ready каркас персонального DevOps AI-агента в стиле Codex IDE.
 
-## Важно Про Ветку Для Установки
+## Клонирование Репозитория
 
-Актуальная версия с desktop runtime и документацией находится в ветке:
-
-```bash
-devops-agent-release-docs-2026-05-13
-```
-
-Для установки по инструкции используйте:
+Используйте URL репозитория, а не ссылку на Pull Request.
 
 ```bash
-git clone --branch devops-agent-release-docs-2026-05-13 --single-branch https://github.com/Rysevets/DevOps-AI-Agent.git
+git clone https://github.com/Rysevets/DevOps-AI-Agent.git
 cd DevOps-AI-Agent
 ```
 
-Обычный `git clone` забирает default branch `main`, который может не содержать desktop runtime из документации.
+Не используйте для `git clone` ссылки вида `https://github.com/Rysevets/DevOps-AI-Agent/pull/1`. Это страница Pull Request, а не git-репозиторий.
 
 Для Linux x86_64/amd64 смотрите отдельную памятку: `INSTALL_X86_64.md`.
 
